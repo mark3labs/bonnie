@@ -14,6 +14,7 @@ import (
 	kit "github.com/mark3labs/kit/pkg/kit"
 
 	"github.com/mark3labs/bonnie/internal/selection"
+	"github.com/mark3labs/bonnie/internal/termtheme"
 	"github.com/mark3labs/bonnie/internal/tui"
 	"github.com/mark3labs/bonnie/runtime"
 )
@@ -21,21 +22,21 @@ import (
 // runRow is one line of the runs panel.
 func runRow(r Run, w int, spin string, now time.Time) string {
 	right := sMuted.Render(ago(r.Updated, now))
-	left := stateGlyph(r.State, spin) + " " + sText.Render(oneLine(r.Name(), w))
+	left := stateGlyph(r.State, spin) + " " + sText.Render(termtheme.OneLine(r.Name(), w))
 	if r.Title != "" && w > 48 {
 		left += " " + sFaint.Render(r.ID)
 	}
-	return row(left, right, w)
+	return termtheme.Row(left, right, w)
 }
 
 // turnRow is one line of the turns panel.
 func turnRow(t Turn, w int, spin string, now time.Time) string {
-	left := stateGlyph(t.State, spin) + " " + sMuted.Render(fmt.Sprintf("#%-2d", t.Index)) + " " + sText.Render(oneLine(t.Prompt, w))
+	left := stateGlyph(t.State, spin) + " " + sMuted.Render(fmt.Sprintf("#%-2d", t.Index)) + " " + sText.Render(termtheme.OneLine(t.Prompt, w))
 	if t.Prompt == "" {
 		left = stateGlyph(t.State, spin) + " " + sMuted.Render(fmt.Sprintf("#%-2d %s", t.Index, t.Start.Local().Format("Jan 02 15:04:05")))
 	}
 	right := sMuted.Render(fmt.Sprintf("%d steps", t.Steps)) + " " + sCyan.Render(fmt.Sprintf("%6s", dur(t.Duration(now))))
-	return row(left, right, w)
+	return termtheme.Row(left, right, w)
 }
 
 // overview is the main panel's first tab: what an operator needs to know
@@ -44,7 +45,7 @@ func overview(r Run, w int, now time.Time) string {
 	var b strings.Builder
 	line := func(s string) { b.WriteString(s + "\n") }
 
-	line(row(sBold.Render(oneLine(r.Name(), w)), stateBadge(r.State), w))
+	line(termtheme.Row(sBold.Render(termtheme.OneLine(r.Name(), w)), stateBadge(r.State), w))
 	var meta []string
 	if r.Title != "" {
 		meta = append(meta, r.ID)
@@ -53,11 +54,11 @@ func overview(r Run, w int, now time.Time) string {
 		meta = append(meta, r.Origin)
 	}
 	meta = append(meta, "created "+ago(r.Created, now)+" ago", "updated "+ago(r.Updated, now)+" ago")
-	line(sMuted.Render(oneLine(strings.Join(meta, " · "), w)))
+	line(sMuted.Render(termtheme.OneLine(strings.Join(meta, " · "), w)))
 	line("")
 
 	if r.Suspend != nil {
-		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colorYellow).Padding(0, 1).Width(max(10, min(w, 90)))
+		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(termtheme.Yellow).Padding(0, 1).Width(max(10, min(w, 90)))
 		var q strings.Builder
 		q.WriteString(sYellow.Bold(true).Render("◆ waiting for " + r.Suspend.Kind))
 		q.WriteString("\n" + r.Suspend.Prompt)
@@ -98,7 +99,7 @@ func overview(r Run, w int, now time.Time) string {
 
 	kv := func(k, v string) {
 		if v != "" {
-			line(sLabel.Render(k) + oneLine(v, max(1, w-12)))
+			line(sLabel.Render(k) + termtheme.OneLine(v, max(1, w-12)))
 		}
 	}
 	kv("trace", r.TraceID())
@@ -125,7 +126,7 @@ func overview(r Run, w int, now time.Time) string {
 		barW := max(4, min(48, w-nameW-8))
 		for _, n := range names[:min(len(names), 12)] {
 			cells := max(1, r.ToolUse[n]*barW/top)
-			line(fit(sText.Render(n), nameW) + " " + sGreen.Render(strings.Repeat("█", cells)) + " " + sMuted.Render(fmt.Sprint(r.ToolUse[n])))
+			line(termtheme.Fit(sText.Render(n), nameW) + " " + sGreen.Render(strings.Repeat("█", cells)) + " " + sMuted.Render(fmt.Sprint(r.ToolUse[n])))
 		}
 		if len(names) > 12 {
 			line(sMuted.Render(fmt.Sprintf("… and %d more", len(names)-12)))
@@ -261,7 +262,7 @@ func conversation(r Run, w int, opt conversationOptions) selection.Wrapped {
 						}
 						var rows selection.Wrapped
 						if !opt.reasoning {
-							rows = selection.Lines("∴ " + oneLine(text, max(4, w-6)))
+							rows = selection.Lines("∴ " + termtheme.OneLine(text, max(4, w-6)))
 						} else {
 							rows = wrap("∴ " + text)
 						}
@@ -325,7 +326,7 @@ func messageTextOf(msg kit.LLMMessage) string {
 
 // toolCall renders one call and the start of its result.
 func toolCall(call kit.LLMToolCallPart, res kit.LLMToolResultPart, w, keep int) string {
-	head := sGreen.Bold(true).Render("⚙ "+call.ToolName) + " " + sMuted.Render(oneLine(compactJSON(call.Input), max(4, w-ansi.StringWidth(call.ToolName)-3)))
+	head := sGreen.Bold(true).Render("⚙ "+call.ToolName) + " " + sMuted.Render(termtheme.OneLine(compactJSON(call.Input), max(4, w-ansi.StringWidth(call.ToolName)-3)))
 	if res.ToolCallID == "" {
 		return head + "\n" + sFaint.Render("  ⋯ no result journalled")
 	}
@@ -484,7 +485,7 @@ func waterfall(tr Trace, w int, cursor int, focused bool) (header string, lines 
 			labels = labels[:start] + tick + labels[min(len(labels), start+len(tick)):]
 		}
 	}
-	header = fit(sMuted.Render("span"), labelW) + " " + sMuted.Render(fit(labels, barW)) + " " + sMuted.Render(fmt.Sprintf("%*s", durW, "duration"))
+	header = termtheme.Fit(sMuted.Render("span"), labelW) + " " + sMuted.Render(termtheme.Fit(labels, barW)) + " " + sMuted.Render(fmt.Sprintf("%*s", durW, "duration"))
 
 	for i, sp := range tr.Spans {
 		indent := strings.Repeat("  ", sp.Depth)
@@ -539,9 +540,9 @@ func waterfall(tr Trace, w int, cursor int, focused bool) (header string, lines 
 		if sp.Status == StatusError {
 			dstyle = sRed
 		}
-		out := fit(label, labelW) + " " + strings.Join(bar, "") + " " + dstyle.Render(fmt.Sprintf("%*s", durW, d))
+		out := termtheme.Fit(label, labelW) + " " + strings.Join(bar, "") + " " + dstyle.Render(fmt.Sprintf("%*s", durW, d))
 		if i == cursor {
-			out = highlight(out, w, focused)
+			out = termtheme.Highlight(out, w, focused)
 		}
 		lines = append(lines, out)
 	}
@@ -591,27 +592,27 @@ func journalLine(rec runtime.Record, prev time.Time, w int) string {
 	}
 	kind := lipgloss.NewStyle().Foreground(kindColor(rec)).Render(fmt.Sprintf("%-14s", rec.Kind))
 	head := sMuted.Render(fmt.Sprintf("%5d ", rec.Seq)) + sText.Render(rec.Timestamp.Local().Format("15:04:05.000")) + " " + sFaint.Render(fmt.Sprintf("%7s", delta)) + " " + kind + " "
-	return head + oneLine(recordDetail(rec), max(1, w-ansi.StringWidth(head)))
+	return head + termtheme.OneLine(recordDetail(rec), max(1, w-ansi.StringWidth(head)))
 }
 
 func kindColor(rec runtime.Record) color.Color {
 	switch rec.Kind {
 	case runtime.RecordTurn:
-		return colorAccent
+		return termtheme.Accent
 	case runtime.RecordState:
 		return stateColor(rec.State)
 	case runtime.RecordMessage:
-		return colorBlue
+		return termtheme.Blue
 	case kindToolIntent, kindToolOutcome:
-		return colorGreen
+		return termtheme.Green
 	case runtime.RecordStep:
-		return colorCyan
+		return termtheme.Cyan
 	case runtime.RecordSuspend, runtime.RecordResume:
-		return colorYellow
+		return termtheme.Yellow
 	case runtime.RecordDecision:
-		return colorPurple
+		return termtheme.Purple
 	default:
-		return colorMuted
+		return termtheme.Muted
 	}
 }
 

@@ -8,13 +8,13 @@ import (
 	kit "github.com/mark3labs/kit/pkg/kit"
 
 	"github.com/mark3labs/bonnie/client"
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 // An explicit run ID bypasses address resolution for history, streams, and turns.
 func TestSelectedRunHistoryAndTurns(t *testing.T) {
 	t.Parallel()
-	for _, state := range []runtime.RunState{runtime.RunCompleted, runtime.RunWaiting} {
+	for _, state := range []wire.RunState{wire.RunCompleted, wire.RunWaiting} {
 		t.Run(string(state), func(t *testing.T) {
 			t.Parallel()
 			f := &fakeClient{lookupRun: "wrong-run", snapshot: &client.Snapshot{
@@ -38,7 +38,7 @@ func TestSelectedRunHistoryAndTurns(t *testing.T) {
 			for _, step := range cmd().(tea.BatchMsg) {
 				_ = step()
 			}
-			if state == runtime.RunWaiting {
+			if state == wire.RunWaiting {
 				if f.respondRun != "selected-run" {
 					t.Fatalf("response run = %q", f.respondRun)
 				}

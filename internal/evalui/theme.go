@@ -6,39 +6,24 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mark3labs/bonnie/internal/termtheme"
 )
 
-// The palette matches internal/runsui and internal/tui, so `bonnie eval`,
-// `bonnie runs` and `bonnie chat` speak one visual language: pink for
-// BONNIE, cyan for tools and models, green, amber and red for results.
+// The styles of `bonnie eval`. The palette and the layout primitives are in
+// internal/termtheme, which internal/runsui and internal/evalui share.
 var (
-	colorAccent  = lipgloss.Color("205")
-	colorBorder  = lipgloss.Color("240")
-	colorMuted   = lipgloss.Color("243")
-	colorFaint   = lipgloss.Color("238")
-	colorText    = lipgloss.Color("252")
-	colorCyan    = lipgloss.Color("81")
-	colorGreen   = lipgloss.Color("42")
-	colorYellow  = lipgloss.Color("221")
-	colorRed     = lipgloss.Color("203")
-	colorPurple  = lipgloss.Color("141")
-	colorSelect  = lipgloss.Color("237")
-	colorSelectF = lipgloss.Color("236")
-)
-
-var (
-	sAccent = lipgloss.NewStyle().Foreground(colorAccent)
-	sMuted  = lipgloss.NewStyle().Foreground(colorMuted)
-	sFaint  = lipgloss.NewStyle().Foreground(colorFaint)
-	sText   = lipgloss.NewStyle().Foreground(colorText)
-	sCyan   = lipgloss.NewStyle().Foreground(colorCyan)
-	sGreen  = lipgloss.NewStyle().Foreground(colorGreen)
-	sYellow = lipgloss.NewStyle().Foreground(colorYellow)
-	sRed    = lipgloss.NewStyle().Foreground(colorRed)
-	sPurple = lipgloss.NewStyle().Foreground(colorPurple)
-	sKey    = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
-	sReason = lipgloss.NewStyle().Foreground(colorMuted).Italic(true)
+	sAccent = lipgloss.NewStyle().Foreground(termtheme.Accent)
+	sMuted  = lipgloss.NewStyle().Foreground(termtheme.Muted)
+	sFaint  = lipgloss.NewStyle().Foreground(termtheme.Faint)
+	sText   = lipgloss.NewStyle().Foreground(termtheme.Text)
+	sCyan   = lipgloss.NewStyle().Foreground(termtheme.Cyan)
+	sGreen  = lipgloss.NewStyle().Foreground(termtheme.Green)
+	sYellow = lipgloss.NewStyle().Foreground(termtheme.Yellow)
+	sRed    = lipgloss.NewStyle().Foreground(termtheme.Red)
+	sPurple = lipgloss.NewStyle().Foreground(termtheme.Purple)
+	sKey    = lipgloss.NewStyle().Foreground(termtheme.Accent).Bold(true)
+	sReason = lipgloss.NewStyle().Foreground(termtheme.Muted).Italic(true)
 	// sSelection marks text selected with the mouse, as internal/runsui
 	// does.
 	sSelection = lipgloss.NewStyle().Reverse(true)
@@ -48,13 +33,13 @@ var (
 func resultColor(status string) color.Color {
 	switch status {
 	case StatusPass:
-		return colorGreen
+		return termtheme.Green
 	case StatusFail:
-		return colorRed
+		return termtheme.Red
 	case StatusRunning:
-		return colorCyan
+		return termtheme.Cyan
 	}
-	return colorMuted
+	return termtheme.Muted
 }
 
 // resultGlyph is a one-cell mark for an eval status. A running eval takes
@@ -78,13 +63,13 @@ func resultGlyph(status, spin string) string {
 func scoreColor(status string) color.Color {
 	switch status {
 	case "passed":
-		return colorGreen
+		return termtheme.Green
 	case "scored":
-		return colorYellow
+		return termtheme.Yellow
 	case "failed":
-		return colorRed
+		return termtheme.Red
 	}
-	return colorMuted
+	return termtheme.Muted
 }
 
 func badge(text string, c color.Color) string {
@@ -117,81 +102,6 @@ func bar(rep Report, w int) string {
 		}
 	}
 	return b.String()
-}
-
-// panel draws a rounded box of exactly w×h cells with title set into the
-// top border and footer into the bottom one. It is the panel of
-// internal/runsui.
-func panel(title, footer, body string, w, h int, focused bool) string {
-	if w < 4 || h < 2 {
-		return ""
-	}
-	bc := colorBorder
-	if focused {
-		bc = colorAccent
-	}
-	border := lipgloss.NewStyle().Foreground(bc)
-	inner := w - 2
-	top := border.Render("╭" + strings.Repeat("─", inner) + "╮")
-	if title != "" {
-		t := ansi.Truncate(" "+title+" ", inner-1, "…")
-		if focused {
-			t = sKey.Render(t)
-		}
-		top = border.Render("╭─") + t + border.Render(strings.Repeat("─", max(0, inner-1-ansi.StringWidth(t)))+"╮")
-	}
-	bottom := border.Render("╰" + strings.Repeat("─", inner) + "╯")
-	if footer != "" {
-		f := ansi.Truncate(" "+footer+" ", inner-1, "…")
-		bottom = border.Render("╰"+strings.Repeat("─", max(0, inner-1-ansi.StringWidth(f)))) + f + border.Render("─╯")
-	}
-	lines := strings.Split(body, "\n")
-	out := make([]string, 0, h)
-	out = append(out, top)
-	side := border.Render("│")
-	for i := range h - 2 {
-		line := ""
-		if i < len(lines) {
-			line = lines[i]
-		}
-		out = append(out, side+fit(line, inner)+side)
-	}
-	out = append(out, bottom)
-	return strings.Join(out, "\n")
-}
-
-// fit cuts or pads a styled line to exactly w cells.
-func fit(s string, w int) string {
-	if w <= 0 {
-		return ""
-	}
-	s = ansi.Truncate(s, w, "…")
-	if pad := w - ansi.StringWidth(s); pad > 0 {
-		s += strings.Repeat(" ", pad)
-	}
-	return s
-}
-
-// row draws left and right on one line of width w, with right flush against
-// the edge. The left part gives way first.
-func row(left, right string, w int) string {
-	rw := ansi.StringWidth(right)
-	if rw >= w {
-		return fit(right, w)
-	}
-	return fit(left, w-rw-1) + " " + right
-}
-
-// highlight paints a selected line across its full width.
-func highlight(line string, w int, focused bool) string {
-	bg := colorSelect
-	if !focused {
-		bg = colorSelectF
-	}
-	plain := fit(line, w)
-	on := lipgloss.NewStyle().Background(bg).Render("x")
-	prefix := on[:strings.Index(on, "x")]
-	return prefix + strings.ReplaceAll(plain, ansi.ResetStyle, ansi.ResetStyle+prefix) + ansi.ResetStyle
 }
 
 // wrap breaks text into lines of at most w cells, with each line styled.

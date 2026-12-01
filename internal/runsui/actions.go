@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/mark3labs/bonnie/client"
+	"github.com/mark3labs/bonnie/internal/termtheme"
 	"github.com/mark3labs/bonnie/runtime"
 	"github.com/mark3labs/bonnie/wire"
 )
@@ -252,13 +253,13 @@ func canAct(r Run, act action) (bool, string) {
 func (m *modal) view(w int) string {
 	bw := min(max(44, w*2/3), 92, w-2)
 	inner := bw - 4
-	bc := colorAccent
+	bc := termtheme.Accent
 	if m.danger {
-		bc = colorRed
+		bc = termtheme.Red
 	}
 	var b strings.Builder
 	title := sBold.Foreground(bc).Render(m.title)
-	b.WriteString(oneLine(title, inner) + "\n\n")
+	b.WriteString(termtheme.OneLine(title, inner) + "\n\n")
 	if m.body != "" {
 		b.WriteString(lipgloss.Wrap(m.body, inner, "") + "\n\n")
 	}
@@ -284,9 +285,9 @@ func (m *modal) view(w int) string {
 			}
 			if m.approval {
 				if c == "Approve" {
-					st = st.Foreground(colorGreen)
+					st = st.Foreground(termtheme.Green)
 				} else {
-					st = st.Foreground(colorRed)
+					st = st.Foreground(termtheme.Red)
 				}
 			}
 			b.WriteString(mark + st.Render(c) + "\n")

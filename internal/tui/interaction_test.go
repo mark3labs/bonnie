@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 func command(m Model, text string) (Model, tea.Cmd) {
@@ -57,7 +57,7 @@ func TestViewportScrollAndFollow(t *testing.T) {
 	if m.viewport.AtBottom() {
 		t.Fatal("page up did not scroll")
 	}
-	next, _ = m.Update(streamMsg{ev: runtime.Event{Type: runtime.EventResponse, Text: "new output"}})
+	next, _ = m.Update(streamMsg{ev: wire.Event{Type: wire.EventResponse, Text: "new output"}})
 	m = next.(Model)
 	if m.viewport.YOffset() != offset {
 		t.Fatal("output moved the reader")
@@ -101,8 +101,8 @@ func TestNewConversationRejectsOldResults(t *testing.T) {
 	}
 	for _, msg := range []tea.Msg{
 		lookupMsg{runID: "old-run"},
-		runMsg{run: &runtime.Run{ID: "old-run", State: runtime.RunCompleted, Response: "old answer"}},
-		streamMsg{ev: runtime.Event{Type: runtime.EventResponse, Text: "old answer"}},
+		runMsg{run: &wire.Run{ID: "old-run", State: wire.RunCompleted, Response: "old answer"}},
+		streamMsg{ev: wire.Event{Type: wire.EventResponse, Text: "old answer"}},
 		streamEndMsg{}, reconnectMsg{},
 	} {
 		updated, cmd := next.Update(msg)

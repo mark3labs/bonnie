@@ -35,6 +35,7 @@ Layout:
 | `runtime/` | durable run executor and SQLite journal |
 | `channel/` | inbound transports: `http`, `chat`, `slack`, `discord`, `telegram`, `github`, `nats`, `iroh`, `natsapi` |
 | `channeltest/` | conformance suite for channel adapters |
+| `wire/` | shared transport types (`wire`) and the NATS task protocol (`wire/nats`); imports no executor, journal, or channel |
 | `client/` | Go clients: HTTP wire API (`client`), JetStream (`client/nats`), HTTP transports (`client/iroh`, `client/natsapi`) |
 | `presence/` | agent presence records; memory and NATS KV registries |
 | `schedule/` | durable cron jobs |
@@ -44,9 +45,9 @@ Layout:
 | `web/` | optional operator web UI (templ) |
 | `agent/` | agent-tree scaffold and code generation |
 | `sandbox/` | tool sandboxes: local, exec, docker, landlock, microsandbox |
-| `internal/` | shared TUI, operator commands, inspector, test helpers |
+| `internal/` | shared TUI (`tui`, `runsui`, `evalui`, `termtheme`), operator commands, NATS wire rules, skill discovery, the `presencesmoke` command, test helpers |
 | `cmd/bonnie/` | CLI (`init`, `dev`, `chat`, `serve`, `build`, `eval`, `runs`, `schedules`, `sandbox`, `auth`, `update`, `version`) |
-| `examples/` | `github-bot`, `slack-bot`: agent trees, each its own module (see below) |
+| `examples/` | `github-bot`, `slack-bot`, `triage-desk`, `refund-desk`, `self-contained-agent`: agent trees, each its own module (see below) |
 | `scripts/` | build and release scripts, with Go tests |
 | `www/` | documentation site and Open Graph image generator |
 
@@ -341,6 +342,16 @@ and Fang for flags, help, and startup errors. `Agent.Run` and the
 layered framework packages stay terminal-free. A host that wants an off-screen
 conversation uses the HTTP channel. The hard boundary is the public-Kit-SDK rule above, and it extends
 here: the TUI talks to the wire the channel exposes, never to Kit internals.
+`internal/tui` imports `wire` and `client`, not `runtime`.
+
+### Clients stay small
+
+Packages `wire`, `wire/nats`, and `client/...` do not import `runtime`,
+`channel/...`, or `sandbox` in shipped code, so a program that only talks to
+an agent does not link the executor or the SQLite journal. The server packages
+keep their names as aliases (`runtime.Run = wire.Run`,
+`channel/nats.Task = wire/nats.Task`). `depguard` (`clients-stay-small`)
+enforces this.
 
 ## Commit and PR instructions
 

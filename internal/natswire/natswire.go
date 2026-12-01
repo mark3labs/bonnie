@@ -2,6 +2,9 @@
 package natswire
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -28,4 +31,21 @@ func ValidToken(s string) bool {
 func ValidID(s string) bool {
 	return s != "" && len(s) <= 256 && strings.TrimSpace(s) == s &&
 		strings.IndexFunc(s, unicode.IsControl) < 0 && !strings.HasPrefix(s, "nats/")
+}
+
+// ValidSubject reports whether s is a literal NATS subject: no wildcard, no
+// space or control character, and no empty token.
+func ValidSubject(s string) bool {
+	if s == "" || strings.ContainsAny(s, "*>\\") || strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return false
+	}
+	return !slices.Contains(strings.Split(s, "."), "")
+}
+
+// HashedName returns prefix followed by the hex SHA-256 of s. It gives a
+// stream, a consumer, or an event a stable name that is a valid NATS token
+// whatever s holds.
+func HashedName(prefix, s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return prefix + hex.EncodeToString(sum[:])
 }

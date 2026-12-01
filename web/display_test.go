@@ -148,6 +148,19 @@ func TestProjectMessagePreservesMixedPartOrder(t *testing.T) {
 	}
 }
 
+// chatTools projects the tool parts of a message for a test that needs only
+// the activity list.
+func chatTools(msg kit.LLMMessage, names map[string]string) []toolActivity {
+	projected, _ := projectMessage(msg, names)
+	var rows []toolActivity
+	for _, part := range projected.Parts {
+		if part.Tool != nil {
+			rows = append(rows, *part.Tool)
+		}
+	}
+	return rows
+}
+
 // Tool rows keep arguments and results in closed disclosures. Mixed assistant
 // text remains Markdown, and unknown result names never use another branch.
 func TestChatTools(t *testing.T) {

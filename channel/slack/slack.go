@@ -135,8 +135,7 @@ type Channel struct {
 	http       *http.Client
 	post       chat.Delivery
 	dispatchMu sync.Mutex // Serialises scheduled thread reservation in this process.
-	seenMu     sync.Mutex
-	seen       map[string]bool
+	claims     chat.Claims
 
 	// active holds the activity placeholder for each address that carries a
 	// turn in flight. The core guarantees one writer per address.
@@ -168,7 +167,6 @@ func New(r *runtime.Runner, cfg Config, opts ...chat.CoreOption) (*Channel, erro
 		cfg:    cfg,
 		api:    api,
 		http:   &http.Client{Timeout: 15 * time.Second},
-		seen:   make(map[string]bool),
 		active: make(map[string]*activity),
 	}
 	c.post = chat.Delivery{Client: c.http, Prefix: "slack"}
@@ -309,24 +307,7 @@ func (c *Channel) verify(signature, timestamp string, body []byte) bool {
 }
 
 // claim records an event ID and reports whether this call is the first.
-func (c *Channel) claim(eventID string) bool {
-	if eventID == "" {
-		return true
-	}
-	c.seenMu.Lock()
-	defer c.seenMu.Unlock()
-	if c.seen[eventID] {
-		return false
-	}
-	// The map is bounded: a restart forgets it (the runner's own
-	// bookkeeping makes a duplicate harmless-ish), and a long-running
-	// server must not grow it without limit.
-	if len(c.seen) >= 4096 {
-		c.seen = make(map[string]bool)
-	}
-	c.seen[eventID] = true
-	return true
-}
+func (c *Channel) claim(eventID string) bool { return c.claims.Claim(eventID) }
 
 // forUs decides whether an event reaches the agent, and normalises it: the
 // address is the mention's thread, the DM channel, or a thread this channel

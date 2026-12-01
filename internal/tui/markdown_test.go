@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 // TestRenderMarkdownKeepsWordsAndDropsMarkers: a closed assistant entry
@@ -17,7 +17,7 @@ func TestRenderMarkdownKeepsWordsAndDropsMarkers(t *testing.T) {
 	m := newTestModel(&fakeClient{})
 	m.commitUser("hi")
 	m.appendAssistant("**bold** start\n\n- item one\n- item two\n")
-	m.apply(runtime.Event{Seq: 2, Type: runtime.EventResponse, Text: "**bold** start\n\n- item one\n- item two\n"})
+	m.apply(wire.Event{Seq: 2, Type: wire.EventResponse, Text: "**bold** start\n\n- item one\n- item two\n"})
 
 	rendered := m.transcript()
 	for _, want := range []string{"bold", "start", "item one", "item two"} {
@@ -143,7 +143,7 @@ func TestFinishAssistantInvalidatesCache(t *testing.T) {
 	t.Parallel()
 	m := newTestModel(&fakeClient{})
 	m.appendAssistant("draft")
-	m.apply(runtime.Event{Seq: 2, Type: runtime.EventResponse, Text: "final"})
+	m.apply(wire.Event{Seq: 2, Type: wire.EventResponse, Text: "final"})
 	if m.entries[0].rendered != "" {
 		t.Errorf("cached render = %q, want it dropped when the text changed",
 			m.entries[0].rendered)

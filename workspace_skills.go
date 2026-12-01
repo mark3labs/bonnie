@@ -36,8 +36,9 @@ type WorkspaceSkills struct {
 // qualify. Tree skills remain separate, including with WithSkills("").
 // This option opens the sandbox at startup and cannot use WithAgentFactory.
 // Repeated options replace the policy. Bundled assets remain live, not saved.
-// Local, Landlock and custom SkillDiscovery sandboxes are supported. Built-in
-// Docker and Microsandbox discovery is deferred and returns an explicit error.
+// Each built-in sandbox supports it, and so does a custom sandbox that
+// implements SkillDiscovery. Local and Landlock use rooted no-follow opens on
+// the host. Docker and Microsandbox scan through Exec in the guest.
 func WithWorkspaceSkills(policy WorkspaceSkills) Option {
 	policy.Exclude = slices.Clone(policy.Exclude)
 	return func(c *config) {
@@ -61,7 +62,7 @@ func (c *config) setupWorkspaceSkills(ctx context.Context, k *kit.Kit, s *runtim
 	}
 	source, ok := sb.(sandbox.SkillDiscovery)
 	if !ok {
-		return fmt.Errorf("bonnie: sandbox lacks secure workspace skill discovery")
+		return fmt.Errorf("bonnie: sandbox does not implement workspace skill discovery (sandbox.SkillDiscovery)")
 	}
 	tree := k.GetSkills()
 	protected := map[string]bool{}

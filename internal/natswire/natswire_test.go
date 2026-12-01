@@ -33,3 +33,29 @@ func TestValidID(t *testing.T) {
 		}
 	}
 }
+
+func TestValidSubject(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{"a", "a.b", "app.tasks.agent.one"} {
+		if !ValidSubject(s) {
+			t.Errorf("%q refused", s)
+		}
+	}
+	for _, s := range []string{"", "a.*", "a.>", "a b", "a..b", ".a", "a.", "a\\b", "a\nb"} {
+		if ValidSubject(s) {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}
+
+// The name is stable, and it is a valid token whatever the input holds.
+func TestHashedName(t *testing.T) {
+	t.Parallel()
+	a := HashedName("bonnie-input-", "tasks.*> with space")
+	if a != HashedName("bonnie-input-", "tasks.*> with space") || a == HashedName("bonnie-input-", "other") {
+		t.Fatal("name is not a stable function of the input")
+	}
+	if !ValidToken(a) {
+		t.Fatalf("%q is not a valid token", a)
+	}
+}

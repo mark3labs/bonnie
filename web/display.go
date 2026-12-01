@@ -128,18 +128,6 @@ func projectMessage(msg kit.LLMMessage, names map[string]string) (message, error
 	return m, nil
 }
 
-// chatTools projects tool parts for callers that need only the activity list.
-func chatTools(msg kit.LLMMessage, names map[string]string) []toolActivity {
-	projected, _ := projectMessage(msg, names)
-	var rows []toolActivity
-	for _, part := range projected.Parts {
-		if part.Tool != nil {
-			rows = append(rows, *part.Tool)
-		}
-	}
-	return rows
-}
-
 func compactPreview(text string) string {
 	preview, _ := traceDisplay(runtime.Record{Text: text}, nil)
 	return preview

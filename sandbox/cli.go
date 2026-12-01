@@ -13,12 +13,11 @@ import (
 // microsandbox differ only in how they build an argv and manage a lifecycle,
 // so those parts are function fields and everything else is common.
 type cliSandbox struct {
-	id        string
-	name      string
-	bin       string
-	backend   string
-	jobsDir   string
-	discovery remoteDiscovery
+	id      string
+	name    string
+	bin     string
+	backend string
+	jobsDir string
 
 	// execArgs builds the CLI arguments that run argv inside the sandbox.
 	execArgs func(c *cliSandbox, argv []string, cmd Command) []string

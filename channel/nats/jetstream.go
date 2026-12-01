@@ -109,7 +109,7 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 			name += "_" + c.cfg.AgentID
 		}
 		if i == 2 {
-			name = streamName("bonnie-target-", c.cfg.Consumer+"."+subject)
+			name = natswire.HashedName("bonnie-target-", c.cfg.Consumer+"."+subject)
 		}
 		ci, err := natswire.EnsurePullConsumer(ready, js, c.cfg.Stream, &gonats.ConsumerConfig{Durable: name, AckPolicy: gonats.AckExplicitPolicy, AckWait: defaultAckWait, DeliverPolicy: gonats.DeliverAllPolicy, ReplayPolicy: gonats.ReplayInstantPolicy, FilterSubject: subject, MaxAckPending: c.cfg.Concurrency, MaxWaiting: 1024})
 		if err != nil {
@@ -659,12 +659,6 @@ func (c *Channel) finishJetStream(ctx context.Context, msg *gonats.Msg, key, ans
 		return errNoAck
 	}
 	return c.publishJetStreamResult(ctx, msg, result, key)
-}
-
-// publishJetStream keeps the existing publication entry point for callers that
-// do not need the ack outcome. Failures are reported by the result helper.
-func (c *Channel) publishJetStream(ctx context.Context, input *gonats.Msg, result Result, key string) {
-	_ = c.publishJetStreamResult(ctx, input, result, key)
 }
 
 func (c *Channel) publishJetStreamResult(ctx context.Context, input *gonats.Msg, result Result, key string) error {

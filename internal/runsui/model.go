@@ -18,6 +18,7 @@ import (
 
 	"github.com/mark3labs/bonnie/client"
 	"github.com/mark3labs/bonnie/internal/selection"
+	"github.com/mark3labs/bonnie/internal/termtheme"
 	"github.com/mark3labs/bonnie/runtime"
 )
 
@@ -189,7 +190,7 @@ func newModel(ctx context.Context, opts Options) model {
 	vp := viewport.New()
 	vp.SoftWrap = false
 	vp.HighlightStyle = lipgloss.NewStyle().Background(lipgloss.Color("58"))
-	vp.SelectedHighlightStyle = lipgloss.NewStyle().Background(colorYellow).Foreground(lipgloss.Color("0"))
+	vp.SelectedHighlightStyle = lipgloss.NewStyle().Background(termtheme.Yellow).Foreground(lipgloss.Color("0"))
 	m := model{
 		ctx: ctx, opts: opts, now: time.Now,
 		cache: map[string]Run{}, selID: opts.RunID, loading: true, gen: 1,
@@ -1118,7 +1119,7 @@ func (m *model) statusPanel(w, h int) string {
 		if name == "" {
 			name = "server"
 		}
-		server = sGreen.Render("● ") + sText.Render(oneLine(name+" "+m.serverInfo.Version, inner/2))
+		server = sGreen.Render("● ") + sText.Render(termtheme.OneLine(name+" "+m.serverInfo.Version, inner/2))
 	case m.serverErr != nil:
 		server = sRed.Render("○ offline")
 	default:
@@ -1138,8 +1139,8 @@ func (m *model) statusPanel(w, h int) string {
 		}
 	}
 	title := sAccent.Bold(true).Render("BONNIE") + sMuted.Render(" runs")
-	body := row(summary.String(), server, inner)
-	return panel(title, tailPath(m.opts.JournalPath, inner-4), body, w, h, false)
+	body := termtheme.Row(summary.String(), server, inner)
+	return termtheme.Panel(title, tailPath(m.opts.JournalPath, inner-4), body, w, h, false)
 }
 
 func (m *model) runsPanel(w, h int) string {
@@ -1159,7 +1160,7 @@ func (m *model) runsPanel(w, h int) string {
 	case !m.loaded && m.loading:
 		lines = append(lines, m.spin.View()+sMuted.Render(" reading journal…"))
 	case m.err != nil:
-		lines = append(lines, sRed.Render(oneLine("error: "+m.err.Error(), inner)))
+		lines = append(lines, sRed.Render(termtheme.OneLine("error: "+m.err.Error(), inner)))
 	case len(m.runs) == 0:
 		if len(m.cache) == 0 {
 			lines = append(lines, sMuted.Render("No runs in this journal yet."))
@@ -1172,7 +1173,7 @@ func (m *model) runsPanel(w, h int) string {
 	for i := m.runsTop; i < len(m.runs) && i < m.runsTop+rows; i++ {
 		l := runRow(m.runs[i], inner, m.spin.View(), now)
 		if i == m.sel {
-			l = highlight(l, inner, focused)
+			l = termtheme.Highlight(l, inner, focused)
 		}
 		lines = append(lines, l)
 	}
@@ -1183,7 +1184,7 @@ func (m *model) runsPanel(w, h int) string {
 	if m.sortKey != SortUpdated {
 		footer = "by " + m.sortKey.String() + " · " + footer
 	}
-	return panel(title, footer, strings.Join(lines, "\n"), w, h, focused)
+	return termtheme.Panel(title, footer, strings.Join(lines, "\n"), w, h, focused)
 }
 
 func (m *model) turnsPanel(w, h int) string {
@@ -1196,7 +1197,7 @@ func (m *model) turnsPanel(w, h int) string {
 	for i := m.turnTop; i < len(ts) && i < m.turnTop+rows; i++ {
 		l := turnRow(ts[i], inner, m.spin.View(), now)
 		if i == m.turnSel {
-			l = highlight(l, inner, focused)
+			l = termtheme.Highlight(l, inner, focused)
 		}
 		lines = append(lines, l)
 	}
@@ -1207,7 +1208,7 @@ func (m *model) turnsPanel(w, h int) string {
 	if len(ts) > 0 {
 		footer = fmt.Sprintf("%d of %d", m.turnSel+1, len(ts))
 	}
-	return panel("[2] Turns", footer, strings.Join(lines, "\n"), w, h, focused)
+	return termtheme.Panel("[2] Turns", footer, strings.Join(lines, "\n"), w, h, focused)
 }
 
 // tailPath shortens a path from the left, where it matters least.
@@ -1261,14 +1262,14 @@ func (m *model) mainPanel(w, h int) string {
 		if m.loading && !m.loaded {
 			msg = m.spin.View() + sMuted.Render(" reading journal…")
 		}
-		return panel(title, "", msg, w, h, focused)
+		return termtheme.Panel(title, "", msg, w, h, focused)
 	}
 
 	switch m.tab {
 	case tabTrace:
-		return panel(title, m.traceFooter(), m.traceView(r, inner, rows, focused), w, h, focused)
+		return termtheme.Panel(title, m.traceFooter(), m.traceView(r, inner, rows, focused), w, h, focused)
 	case tabJournal:
-		return panel(title, fmt.Sprintf("record %d of %d", min(m.recCursor+1, len(r.Records)), len(r.Records)), m.journalView(r, inner, rows, focused), w, h, focused)
+		return termtheme.Panel(title, fmt.Sprintf("record %d of %d", min(m.recCursor+1, len(r.Records)), len(r.Records)), m.journalView(r, inner, rows, focused), w, h, focused)
 	}
 
 	key := fmt.Sprintf("%s|%d|%d|%d|%v|%v|%s|%s", r.ID, len(r.Records), m.tab, inner, m.reasoning, m.allResults, m.query, r.State)
@@ -1327,7 +1328,7 @@ func (m *model) mainPanel(w, h int) string {
 		}
 		body = strings.Join(lines, "\n")
 	}
-	return panel(title, footer, body, w, h, focused)
+	return termtheme.Panel(title, footer, body, w, h, focused)
 }
 
 // findAll returns the byte ranges of every case-insensitive match.
@@ -1385,7 +1386,7 @@ func (m *model) traceView(r Run, w, h int, focused bool) string {
 	header, lines := waterfall(tr, w, m.spanCursor, focused)
 	rows := listH - 2
 	m.spanTop = scrollTo(m.spanCursor, m.spanTop, rows, len(lines))
-	out := []string{oneLine(head, w), header}
+	out := []string{termtheme.OneLine(head, w), header}
 	out = append(out, lines[m.spanTop:min(len(lines), m.spanTop+rows)]...)
 	for len(out) < listH {
 		out = append(out, "")
@@ -1418,7 +1419,7 @@ func (m *model) journalView(r Run, w, h int, focused bool) string {
 		}
 		l := journalLine(r.Records[i], prev, w)
 		if i == m.recCursor {
-			l = highlight(l, w, focused)
+			l = termtheme.Highlight(l, w, focused)
 		}
 		out = append(out, l)
 	}
@@ -1444,10 +1445,10 @@ func (m *model) footer() string {
 		if m.toastErr {
 			st, mark = sRed, "✗ "
 		}
-		return fit(st.Render(mark+m.toast), w)
+		return termtheme.Fit(st.Render(mark+m.toast), w)
 	}
 	if m.busy != "" {
-		return fit(m.spin.View()+" "+sText.Render(m.busy), w)
+		return termtheme.Fit(m.spin.View()+" "+sText.Render(m.busy), w)
 	}
 	type hint struct{ k, d string }
 	var hints []hint
@@ -1489,7 +1490,7 @@ func (m *model) footer() string {
 	if m.loading && m.loaded {
 		right = sFaint.Render("↻")
 	}
-	return row(left, right, w)
+	return termtheme.Row(left, right, w)
 }
 
 // helpText is the key reference in the help modal.

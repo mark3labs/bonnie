@@ -2,6 +2,7 @@ package nats
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	gonats "github.com/nats-io/nats.go"
@@ -32,7 +33,9 @@ func TestJetStreamShutdownDuringResultSizeCheck(t *testing.T) {
 	defer cancel()
 	c.conn = nc
 	c.js = cancellingResultLookup{JetStreamContext: js, cancel: cancel}
-	c.publishJetStream(ctx, nil, Result{Version: 1, State: runtime.RunCompleted}, "result")
+	if err := c.publishJetStreamResult(ctx, nil, Result{Version: 1, State: runtime.RunCompleted}, "result"); !errors.Is(err, errNoAck) {
+		t.Fatalf("cancelled publication returned %v, want errNoAck", err)
+	}
 	if ctx.Err() == nil {
 		t.Fatal("result-size lookup did not cancel the context")
 	}

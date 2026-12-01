@@ -2,10 +2,9 @@
 //
 // It is an HTTP client of the same channel a server exposes, so the transcript
 // a developer sees is the transcript any client sees: one durable run, streamed
-// from the journal. The model never imports the runtime's internals beyond the
-// public types it already reaches for — it talks to the wire the channel
-// defines, which is what makes the TUI usable against any running bonnie
-// server, not only the one `dev` started.
+// from the journal. The model does not import the runtime: it uses the types of
+// package wire, which the channel defines. That is what makes the TUI usable
+// against any running bonnie server, not only the one `dev` started.
 //
 // The wire is spoken by [github.com/mark3labs/bonnie/client], which is a
 // public package precisely so this is true: the TUI is one caller of the
@@ -19,7 +18,7 @@ import (
 	"context"
 
 	"github.com/mark3labs/bonnie/client"
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 // Client is the slice of a bonnie HTTP channel the TUI drives. It is an
@@ -44,20 +43,20 @@ type Client interface {
 	// Start begins a run for an address, or continues it — the channel
 	// resolves the address to the same run on every call, so a TUI session
 	// is one conversation. The returned run reports the turn's outcome.
-	Start(ctx context.Context, address, text string) (*runtime.Run, error)
+	Start(ctx context.Context, address, text string) (*wire.Run, error)
 
 	// Send delivers a message to an existing run as a new turn.
-	Send(ctx context.Context, runID, text string) (*runtime.Run, error)
+	Send(ctx context.Context, runID, text string) (*wire.Run, error)
 
 	// Respond answers a suspended run.
-	Respond(ctx context.Context, runID, text string) (*runtime.Run, error)
+	Respond(ctx context.Context, runID, text string) (*wire.Run, error)
 
 	// Cancel stops the turn that is in progress.
 	Cancel(ctx context.Context, runID string) error
 
 	// Stream yields a run's events after the given cursor. The returned
 	// function unsubscribes and closes the channel.
-	Stream(ctx context.Context, runID string, after int) (<-chan runtime.Event, func(), error)
+	Stream(ctx context.Context, runID string, after int) (<-chan wire.Event, func(), error)
 }
 
 // ErrNotFound is returned when the server answers 404 — the run does not

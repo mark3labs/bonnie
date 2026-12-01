@@ -9,8 +9,8 @@ import (
 
 	gonats "github.com/nats-io/nats.go"
 
-	protocol "github.com/mark3labs/bonnie/channel/nats"
 	"github.com/mark3labs/bonnie/internal/natswire"
+	protocol "github.com/mark3labs/bonnie/wire/nats"
 )
 
 // Target selects an exact task attempt and its agent.

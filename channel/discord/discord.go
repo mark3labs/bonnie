@@ -54,7 +54,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mark3labs/bonnie/channel"
@@ -142,8 +141,7 @@ type Channel struct {
 	key    ed25519.PublicKey
 	http   *http.Client
 	post   chat.Delivery
-	seenMu sync.Mutex
-	seen   map[string]bool
+	claims chat.Claims
 }
 
 var (
@@ -583,15 +581,4 @@ func (c *Channel) inputText(d *discordData) string {
 }
 
 // claimInteraction bounds duplicate admission in this process.
-func (c *Channel) claimInteraction(id string) bool {
-	c.seenMu.Lock()
-	defer c.seenMu.Unlock()
-	if c.seen[id] {
-		return false
-	}
-	if c.seen == nil || len(c.seen) >= 4096 {
-		c.seen = make(map[string]bool)
-	}
-	c.seen[id] = true
-	return true
-}
+func (c *Channel) claimInteraction(id string) bool { return c.claims.Claim(id) }

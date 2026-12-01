@@ -162,6 +162,12 @@ func execDirectory(ctx context.Context, sb Sandbox, dir string, limit int) ([]Di
 	if err != nil {
 		return nil, false, err
 	}
+	return parseDirectory(res, limit)
+}
+
+// parseDirectory reads the reply of directoryScript. It trusts nothing in the
+// reply: the entry count, the byte count, and each name are checked here.
+func parseDirectory(res *Result, limit int) ([]DirectoryEntry, bool, error) {
 	if res.ExitCode == 44 {
 		return nil, false, ErrNotFound
 	}

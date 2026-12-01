@@ -12,18 +12,18 @@ import (
 	kit "github.com/mark3labs/kit/pkg/kit"
 
 	"github.com/mark3labs/bonnie/client"
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 // fakeClient is a scripted [Client]; no network is involved.
 type fakeClient struct {
 	started     bool
 	turns       int
-	startRes    *runtime.Run
-	sendRes     *runtime.Run
-	respond     *runtime.Run
+	startRes    *wire.Run
+	sendRes     *wire.Run
+	respond     *wire.Run
 	errs        []error
-	events      chan runtime.Event
+	events      chan wire.Event
 	streamed    int
 	streamAfter []int
 	cancelled   int
@@ -71,10 +71,10 @@ func (f *fakeClient) Ensure(_ context.Context, _ string) (string, int, error) {
 	return f.ensureRun, f.ensureAt, nil
 }
 
-func (f *fakeClient) Start(_ context.Context, _ string, _ string) (*runtime.Run, error) {
+func (f *fakeClient) Start(_ context.Context, _ string, _ string) (*wire.Run, error) {
 	if f.startRes == nil {
-		f.startRes = &runtime.Run{ID: "run-1", State: runtime.RunWaiting,
-			Suspend: &runtime.SuspendRequest{Prompt: "which region?"}}
+		f.startRes = &wire.Run{ID: "run-1", State: wire.RunWaiting,
+			Suspend: &wire.SuspendRequest{Prompt: "which region?"}}
 	}
 	f.started = true
 	if len(f.errs) > 0 {
@@ -83,7 +83,7 @@ func (f *fakeClient) Start(_ context.Context, _ string, _ string) (*runtime.Run,
 	return f.startRes, nil
 }
 
-func (f *fakeClient) Send(_ context.Context, runID, _ string) (*runtime.Run, error) {
+func (f *fakeClient) Send(_ context.Context, runID, _ string) (*wire.Run, error) {
 	f.sentRun = runID
 	f.turns++
 	if len(f.errs) > 0 {
@@ -92,10 +92,10 @@ func (f *fakeClient) Send(_ context.Context, runID, _ string) (*runtime.Run, err
 	if f.sendRes != nil {
 		return f.sendRes, nil
 	}
-	return &runtime.Run{ID: runID, State: runtime.RunCompleted, Response: "answer"}, nil
+	return &wire.Run{ID: runID, State: wire.RunCompleted, Response: "answer"}, nil
 }
 
-func (f *fakeClient) Respond(_ context.Context, runID, _ string) (*runtime.Run, error) {
+func (f *fakeClient) Respond(_ context.Context, runID, _ string) (*wire.Run, error) {
 	f.respondRun = runID
 	f.answered++
 	f.turns++
@@ -105,7 +105,7 @@ func (f *fakeClient) Respond(_ context.Context, runID, _ string) (*runtime.Run, 
 	if f.respond != nil {
 		return f.respond, nil
 	}
-	return &runtime.Run{ID: runID, State: runtime.RunCompleted, Response: "done"}, nil
+	return &wire.Run{ID: runID, State: wire.RunCompleted, Response: "done"}, nil
 }
 
 func (f *fakeClient) Cancel(_ context.Context, _ string) error {
@@ -113,11 +113,11 @@ func (f *fakeClient) Cancel(_ context.Context, _ string) error {
 	return nil
 }
 
-func (f *fakeClient) Stream(_ context.Context, runID string, after int) (<-chan runtime.Event, func(), error) {
+func (f *fakeClient) Stream(_ context.Context, runID string, after int) (<-chan wire.Event, func(), error) {
 	f.streamRun = runID
 	f.streamed++
 	f.streamAfter = append(f.streamAfter, after)
-	ch := make(chan runtime.Event)
+	ch := make(chan wire.Event)
 	if f.events != nil {
 		go func() {
 			defer close(ch)
@@ -153,7 +153,7 @@ func firstSend(t *testing.T, m Model, text string) (Model, tea.Cmd) {
 	if cmd != nil {
 		_ = cmd() // opens the stream on the fake client
 	}
-	next, turn := m.Update(streamReadyMsg{ch: make(chan runtime.Event)})
+	next, turn := m.Update(streamReadyMsg{ch: make(chan wire.Event)})
 	if turn == nil {
 		t.Fatal("no turn was dispatched once the stream was open")
 	}
@@ -274,8 +274,8 @@ func TestFinalResponseReplacesStreamedDraft(t *testing.T) {
 	t.Parallel()
 	m := newTestModel(&fakeClient{})
 	m.appendAssistant("draft")
-	m.apply(runtime.Event{Seq: 2, Type: runtime.EventResponse, Text: "final"})
-	m.apply(runtime.Event{Seq: 2, Type: runtime.EventResponse, Text: "final"})
+	m.apply(wire.Event{Seq: 2, Type: wire.EventResponse, Text: "final"})
+	m.apply(wire.Event{Seq: 2, Type: wire.EventResponse, Text: "final"})
 	if len(m.entries) != 1 {
 		t.Fatalf("entries = %+v, want one final assistant entry", m.entries)
 	}
@@ -351,7 +351,7 @@ func TestModelResumeAnswersAQuestion(t *testing.T) {
 // TestModelRendersAssistantAnswer on a completed turn.
 func TestModelRendersAssistantAnswer(t *testing.T) {
 	t.Parallel()
-	f := &fakeClient{startRes: &runtime.Run{ID: "run-1", State: runtime.RunCompleted, Response: "hello there"}}
+	f := &fakeClient{startRes: &wire.Run{ID: "run-1", State: wire.RunCompleted, Response: "hello there"}}
 	m := newTestModel(f)
 
 	m, cmd := firstSend(t, m, "hi")
@@ -371,17 +371,17 @@ func TestModelStreamsToolCalls(t *testing.T) {
 	m.runID = "run-1"
 
 	start := kitEventToolCallStart("call-1", "shell")
-	m.apply(runtime.Event{RunID: "run-1", Seq: 1, Type: start[0], Data: []byte(start[1])})
+	m.apply(wire.Event{RunID: "run-1", Seq: 1, Type: start[0], Data: []byte(start[1])})
 	if got := m.transcript(); !strings.Contains(got, styles.toolMarker.Render(spinnerFrames[0])) ||
 		!strings.Contains(got, styles.toolName.Render("shell")) {
 		t.Fatalf("working tool has no colored spinner and name:\n%s", got)
 	}
 
 	tc := kitEventToolCall("call-1", "shell", `{"cmd":"ls"}`)
-	m.apply(runtime.Event{RunID: "run-1", Seq: 1, Type: tc[0], Data: []byte(tc[1])})
+	m.apply(wire.Event{RunID: "run-1", Seq: 1, Type: tc[0], Data: []byte(tc[1])})
 	longResult := strings.Repeat("file.txt\n", 20)
 	tr := kitEventToolResult("call-1", "shell", longResult)
-	m.apply(runtime.Event{RunID: "run-1", Seq: 1, Type: tr[0], Data: []byte(tr[1])})
+	m.apply(wire.Event{RunID: "run-1", Seq: 1, Type: tr[0], Data: []byte(tr[1])})
 
 	rendered := m.transcript()
 	for _, want := range []string{
@@ -401,7 +401,7 @@ func TestToolResultWithoutStartStillRenders(t *testing.T) {
 	t.Parallel()
 	m := newTestModel(&fakeClient{})
 	tr := kitEventToolResult("call-1", "read", "contents")
-	m.apply(runtime.Event{RunID: "run-1", Seq: 1, Type: tr[0], Data: []byte(tr[1])})
+	m.apply(wire.Event{RunID: "run-1", Seq: 1, Type: tr[0], Data: []byte(tr[1])})
 
 	got := m.transcript()
 	for _, want := range []string{
@@ -470,9 +470,9 @@ func TestStartupLookupResumesToolStream(t *testing.T) {
 	}
 
 	tc := kitEventToolCall("call-1", "shell", `{"command":"sleep 2"}`)
-	m.apply(runtime.Event{RunID: "run-9", Seq: 5, Type: tc[0], Data: []byte(tc[1])})
+	m.apply(wire.Event{RunID: "run-9", Seq: 5, Type: tc[0], Data: []byte(tc[1])})
 	tr := kitEventToolResult("call-1", "shell", "")
-	m.apply(runtime.Event{RunID: "run-9", Seq: 5, Type: tr[0], Data: []byte(tr[1])})
+	m.apply(wire.Event{RunID: "run-9", Seq: 5, Type: tr[0], Data: []byte(tr[1])})
 	if got := m.transcript(); !strings.Contains(got, styles.toolName.Render("shell")) {
 		t.Fatalf("resumed session misses the tool call:\n%s", got)
 	}
@@ -483,8 +483,8 @@ func TestModelReconnectsFromLastCursor(t *testing.T) {
 	f := &fakeClient{}
 	m := newTestModel(f)
 	m.runID = "run-1"
-	m.streamCh = make(chan runtime.Event)
-	m.apply(runtime.Event{RunID: "run-1", Seq: 7, Type: runtime.EventState, State: runtime.RunRunning})
+	m.streamCh = make(chan wire.Event)
+	m.apply(wire.Event{RunID: "run-1", Seq: 7, Type: wire.EventState, State: wire.RunRunning})
 
 	next, cmd := m.Update(streamEndMsg{})
 	m = next.(Model)
@@ -618,7 +618,7 @@ func TestFirstTurnStreamsToolCalls(t *testing.T) {
 	}
 
 	// Only once the stream is live is the held turn dispatched.
-	next, _ = m.Update(streamReadyMsg{ch: make(chan runtime.Event)})
+	next, _ = m.Update(streamReadyMsg{ch: make(chan wire.Event)})
 	m = next.(Model)
 	if m.pending != "" {
 		t.Fatalf("pending = %q, want it dispatched once the stream was open", m.pending)
@@ -626,7 +626,7 @@ func TestFirstTurnStreamsToolCalls(t *testing.T) {
 
 	// Events of that first turn now reach the transcript.
 	tc := kitEventToolCall("call-1", "shell", `{"command":"ls -la"}`)
-	m.apply(runtime.Event{RunID: "run-1", Seq: 1, Type: tc[0], Data: []byte(tc[1])})
+	m.apply(wire.Event{RunID: "run-1", Seq: 1, Type: tc[0], Data: []byte(tc[1])})
 	if got := m.transcript(); !strings.Contains(got, styles.toolName.Render("shell")) {
 		t.Fatalf("the first turn misses its tool call:\n%s", got)
 	}
@@ -659,8 +659,8 @@ func TestStartupRestoresWaitingSnapshot(t *testing.T) {
 	t.Parallel()
 	f := &fakeClient{}
 	m := New(f, context.Background(), "address")
-	next, _ := m.Update(lookupMsg{runID: "run-9", cursor: 8, run: &runtime.Run{
-		ID: "run-9", State: runtime.RunWaiting, Suspend: &runtime.SuspendRequest{Prompt: "approve?"},
+	next, _ := m.Update(lookupMsg{runID: "run-9", cursor: 8, run: &wire.Run{
+		ID: "run-9", State: wire.RunWaiting, Suspend: &wire.SuspendRequest{Prompt: "approve?"},
 	}})
 	got := next.(Model)
 	if got.state != statusWaiting || got.label != "approve?" {
@@ -676,8 +676,8 @@ func TestStartupRestoresWaitingSnapshot(t *testing.T) {
 func TestStartupHistoryAndWaitingResponse(t *testing.T) {
 	t.Parallel()
 	f := &fakeClient{lookupRun: "run-9", lookupAt: 100, snapshot: &client.Snapshot{
-		RunID: "run-9", Cursor: 8, State: runtime.RunWaiting,
-		Suspend: &runtime.SuspendRequest{Prompt: "region?"},
+		RunID: "run-9", Cursor: 8, State: wire.RunWaiting,
+		Suspend: &wire.SuspendRequest{Prompt: "region?"},
 		Messages: []kit.LLMMessage{
 			kit.NewLLMUserMessage("hello"),
 			{Role: "assistant", Content: []kit.LLMMessagePart{kit.LLMTextPart{Text: "answer"}}},
@@ -727,20 +727,20 @@ func TestInputWaitsForStartupSnapshot(t *testing.T) {
 func TestRestoredRunTerminalStateReleasesInput(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		state runtime.RunState
+		state wire.RunState
 		want  status
 		label string
 	}{
-		{runtime.RunCompleted, statusDone, "done"},
-		{runtime.RunFailed, statusError, "failed"},
-		{runtime.RunCancelled, statusIdle, "cancelled"},
-		{runtime.RunRetired, statusDone, "retired"},
+		{wire.RunCompleted, statusDone, "done"},
+		{wire.RunFailed, statusError, "failed"},
+		{wire.RunCancelled, statusIdle, "cancelled"},
+		{wire.RunRetired, statusDone, "retired"},
 	} {
 		t.Run(string(tc.state), func(t *testing.T) {
 			t.Parallel()
 			m := newTestModel(&fakeClient{})
-			m.restoreSnapshot(&client.Snapshot{State: runtime.RunRunning})
-			m.apply(runtime.Event{Type: runtime.EventState, State: tc.state})
+			m.restoreSnapshot(&client.Snapshot{State: wire.RunRunning})
+			m.apply(wire.Event{Type: wire.EventState, State: tc.state})
 			if m.spin || m.state != tc.want || m.label != tc.label {
 				t.Fatalf("terminal state = %v %q, spin = %v", m.state, m.label, m.spin)
 			}

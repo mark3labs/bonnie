@@ -19,7 +19,7 @@ import (
 
 	"github.com/mark3labs/bonnie/client"
 	"github.com/mark3labs/bonnie/internal/selection"
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
 )
 
 // entryKind classes one transcript line so the view can style it.
@@ -71,7 +71,7 @@ const (
 // runMsg reports the outcome of an entry point that ended a turn.
 type runMsg struct {
 	generation int
-	run        *runtime.Run
+	run        *wire.Run
 	err        error
 }
 
@@ -79,7 +79,7 @@ type runMsg struct {
 type lookupMsg struct {
 	generation int
 	snapshot   *client.Snapshot
-	run        *runtime.Run
+	run        *wire.Run
 	runID      string
 	cursor     int
 	err        error
@@ -88,7 +88,7 @@ type lookupMsg struct {
 // streamReadyMsg carries the event stream once it is open.
 type streamReadyMsg struct {
 	generation int
-	ch         <-chan runtime.Event
+	ch         <-chan wire.Event
 	unsub      func()
 	err        error
 }
@@ -107,7 +107,7 @@ type ensureMsg struct {
 // streamMsg carries one event from the run's stream.
 type streamMsg struct {
 	generation int
-	ev         runtime.Event
+	ev         wire.Event
 }
 
 // streamEndMsg reports the stream channel closed.
@@ -176,7 +176,7 @@ type Model struct {
 	cursor int
 
 	// streamCh is the open event stream; a re-arming command reads it.
-	streamCh <-chan runtime.Event
+	streamCh <-chan wire.Event
 	streamUn func()
 
 	width  int
@@ -510,7 +510,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.label = "cancelling"
 		return m, func() tea.Msg {
 			if scoped, ok := m.client.(interface {
-				RequestCancel(context.Context, string, string) (runtime.CancelResult, error)
+				RequestCancel(context.Context, string, string) (wire.CancelResult, error)
 			}); ok {
 				_, err := scoped.RequestCancel(m.ctx, m.runID, m.turnID)
 				return cancelMsg{generation: m.generation, err: err}
@@ -569,11 +569,11 @@ func (m Model) send(text string) (tea.Model, tea.Cmd) {
 
 	var turn tea.Cmd
 	if respond {
-		turn = m.run(func() (*runtime.Run, error) {
+		turn = m.run(func() (*wire.Run, error) {
 			return m.client.Respond(m.ctx, m.runID, text)
 		})
 	} else {
-		turn = m.run(func() (*runtime.Run, error) {
+		turn = m.run(func() (*wire.Run, error) {
 			return m.client.Send(m.ctx, m.runID, text)
 		})
 	}
@@ -592,7 +592,7 @@ func (m Model) sendPending() (Model, tea.Cmd) {
 	address := m.address
 	respond := m.state == statusWaiting && m.runID != ""
 	m.state, m.label = statusRunning, "working"
-	return m, m.run(func() (*runtime.Run, error) {
+	return m, m.run(func() (*wire.Run, error) {
 		if respond {
 			return m.client.Respond(m.ctx, m.runID, text)
 		}
@@ -602,7 +602,7 @@ func (m Model) sendPending() (Model, tea.Cmd) {
 
 // run performs one entry point. The first turn of a session also opens the
 // durable stream once the run ID is known.
-func (m Model) run(fn func() (*runtime.Run, error)) tea.Cmd {
+func (m Model) run(fn func() (*wire.Run, error)) tea.Cmd {
 	return func() tea.Msg {
 		run, err := fn()
 		if err != nil {
@@ -638,7 +638,7 @@ func (m Model) finishTurn(msg runMsg) (tea.Model, tea.Cmd) {
 	// even before the stream delivers the matching event. Transcript text
 	// comes from the stream, so it is not committed here.
 	switch run.State {
-	case runtime.RunWaiting:
+	case wire.RunWaiting:
 		m.state = statusWaiting
 		if run.Suspend != nil {
 			m.label = run.Suspend.Prompt
@@ -646,7 +646,7 @@ func (m Model) finishTurn(msg runMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.label = "waiting"
 		}
-	case runtime.RunCompleted:
+	case wire.RunCompleted:
 		m.state = statusDone
 		m.label = "done"
 		m.finishAssistant(run.Response)
@@ -692,17 +692,17 @@ func (m *Model) restoreSnapshot(snapshot *client.Snapshot) {
 	m.spin = false
 	m.turnID = snapshot.TurnID
 	switch snapshot.State {
-	case runtime.RunWaiting:
+	case wire.RunWaiting:
 		m.state, m.label = statusWaiting, "waiting"
 		if snapshot.Suspend != nil {
 			m.label = snapshot.Suspend.Prompt
 			m.commit(kindQuestion, snapshot.Suspend.Prompt)
 		}
-	case runtime.RunRunning:
+	case wire.RunRunning:
 		m.state, m.label, m.spin = statusRunning, "working", true
-	case runtime.RunPending:
+	case wire.RunPending:
 		m.state, m.label = statusIdle, "ready"
-	case runtime.RunFailed:
+	case wire.RunFailed:
 		m.state, m.label = statusError, "failed"
 	default:
 		m.state, m.label = statusDone, string(snapshot.State)
@@ -782,7 +782,7 @@ func (m Model) stopStream() {
 // apply folds one event into the transcript. Durable events are rendered; live
 // Kit deltas are folded into the current assistant entry so the transcript does
 // not grow a line per token.
-func (m *Model) apply(ev runtime.Event) {
+func (m *Model) apply(ev wire.Event) {
 	if ev.TurnID != "" {
 		m.turnID = ev.TurnID
 	}
@@ -790,37 +790,37 @@ func (m *Model) apply(ev runtime.Event) {
 		m.cursor = ev.Seq
 	}
 	switch ev.Type {
-	case runtime.EventState:
+	case wire.EventState:
 		switch ev.State {
-		case runtime.RunWaiting:
+		case wire.RunWaiting:
 			m.state, m.spin = statusWaiting, false
-		case runtime.RunRunning:
+		case wire.RunRunning:
 			m.state, m.label, m.spin = statusRunning, "working", true
-		case runtime.RunCompleted:
+		case wire.RunCompleted:
 			m.closeStreamEntry()
 			m.state, m.label, m.spin = statusDone, "done", false
-		case runtime.RunFailed:
+		case wire.RunFailed:
 			m.closeStreamEntry()
 			m.state, m.label, m.spin = statusError, "failed", false
-		case runtime.RunCancelled:
+		case wire.RunCancelled:
 			m.closeStreamEntry()
 			m.state, m.label, m.spin = statusIdle, "cancelled", false
-		case runtime.RunRetired:
+		case wire.RunRetired:
 			m.closeStreamEntry()
 			m.state, m.label, m.spin = statusDone, "retired", false
 		}
 
-	case runtime.EventSuspend:
+	case wire.EventSuspend:
 		m.commit(kindQuestion, ev.Text)
 		m.state = statusWaiting
 		m.label = ev.Text
 		m.spin = false
 		m.closeStreamEntry()
 
-	case runtime.EventResume:
+	case wire.EventResume:
 		// The resumed answer is already in the transcript as the user's reply.
 
-	case runtime.EventResponse:
+	case wire.EventResponse:
 		m.finishAssistant(ev.Text)
 		m.state = statusDone
 		m.label = "done"
@@ -833,7 +833,7 @@ func (m *Model) apply(ev runtime.Event) {
 
 // applyKit decodes one live lifecycle event forwarded from Kit and folds it
 // into the transcript. These are live-only; they never replay.
-func (m *Model) applyKit(ev runtime.Event) {
+func (m *Model) applyKit(ev wire.Event) {
 	switch ev.Type {
 	case string(kit.EventMessageUpdate):
 		var e kit.MessageUpdateEvent

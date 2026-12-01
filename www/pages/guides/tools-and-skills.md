@@ -293,23 +293,29 @@ results remain lossless history. Catalogue records are run-scoped, append-only
 metadata, not branch messages; clear and branch operations do not erase them.
 Protect and retain the journal as instruction-content storage.
 
-### Remote sandboxes
+### Sandbox support
 
-Custom sandboxes must implement `sandbox.SkillDiscovery`; missing support fails
-clearly with no host fallback. Local and Landlock use rooted no-follow Linux
-opens. **Built-in Docker and Microsandbox discovery is deferred and unavailable.**
-They return an explicit unsupported error rather than execute a guest-writable
-helper. This release supports Local, Landlock and custom remote implementations
-of `sandbox.SkillDiscovery`. Linux `openat2` support is required for the native
-implementation; there is no weaker fallback.
+Each built-in sandbox supports discovery. A custom sandbox must implement
+`sandbox.SkillDiscovery`; missing support fails clearly with no host fallback.
 
-The `bonnie-skillfs` helper and bounded JSON protocol are scaffolding for future
-built-in remote support. `bash scripts/build-skillfs.sh` cross-builds Linux amd64
-and arm64 helpers; `task build` and GoReleaser package them. Packaging does not
-enable remote discovery. No guest Go, Python or Git installation is needed by
-the helper. Sandbox policy and compute lifecycle remain in force. No watcher,
-arbitrary host search root, manual registration callback or configuration file
-is added.
+- **Local and Landlock** read the workspace on the host with rooted no-follow
+  Linux opens. Linux `openat2` support is required; there is no weaker
+  fallback.
+- **Docker and Microsandbox** scan in the guest, through the same execution
+  path that the tools of the agent use. The image needs `sh`, `stat` and
+  `head`; GNU coreutils and BusyBox both have them. The host never reads its
+  own filesystem for these sandboxes.
+
+The guest scan refuses a symbolic link, a file with more than one link, and a
+file that changes during the read, but the guest can replace its own programs,
+so these checks are weaker than the host ones. This is accepted: a link in the
+guest reaches only guest files, which the agent can read already, and the host
+applies each limit again to the reply. Only the workspace is scanned. A sandbox
+has no global skill directory.
+
+Sandbox policy and compute lifecycle remain in force. No watcher, arbitrary
+host search root, manual registration callback or configuration file is
+added.
 
 ## Put readable resources in context
 

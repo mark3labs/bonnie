@@ -23,11 +23,9 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	gonats "github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -38,6 +36,7 @@ import (
 	"github.com/mark3labs/bonnie/internal/tracectx"
 	"github.com/mark3labs/bonnie/presence"
 	"github.com/mark3labs/bonnie/runtime"
+	protocol "github.com/mark3labs/bonnie/wire/nats"
 )
 
 const maxMessageBytes = natswire.MaxMessageBytes
@@ -106,45 +105,14 @@ type Config struct {
 }
 
 // Task starts one independent run. Context is journalled separately from Text.
-type Task struct {
-	// Version is 1 in JetStream. Core also accepts legacy version 0.
-	Version int      `json:"version,omitempty"`
-	TaskID  string   `json:"task_id"`
-	Text    string   `json:"text"`
-	Context []string `json:"context,omitempty"`
-}
+type Task = protocol.Task
 
 // Answer resumes a waiting task at the specified suspension.
-type Answer struct {
-	// Version is 1 in JetStream. MessageID is a stable answer identity.
-	Version   int    `json:"version,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
-	// RunID and AgentID select the waiting attempt in JetStream.
-	RunID      string                  `json:"run_id,omitempty"`
-	AgentID    string                  `json:"agent_id,omitempty"`
-	TaskID     string                  `json:"task_id"`
-	ToolCallID string                  `json:"tool_call_id"`
-	Responses  []runtime.InputResponse `json:"responses"`
-}
+type Answer = protocol.Answer
 
 // Result is one task outcome or a rejected message. Error is set on failure.
 // Malformed JSON can produce a result with no task_id or run_id.
-type Result struct {
-	// Version is 1 in JetStream. AttemptID identifies the independent task
-	// attempt and stays the same when an answer resumes that attempt.
-	Version   int    `json:"version,omitempty"`
-	AttemptID string `json:"attempt_id,omitempty"`
-	AgentID   string `json:"agent_id,omitempty"`
-	// AnswerSubject is the agent route. Clients must check it against their
-	// configured answer base before publishing an answer.
-	AnswerSubject string                  `json:"answer_subject,omitempty"`
-	TaskID        string                  `json:"task_id"`
-	RunID         string                  `json:"run_id,omitempty"`
-	State         runtime.RunState        `json:"state,omitempty"`
-	Response      string                  `json:"response,omitempty"`
-	Suspend       *runtime.SuspendRequest `json:"suspend,omitempty"`
-	Error         string                  `json:"error,omitempty"`
-}
+type Result = protocol.Result
 
 // Channel implements the channel and lifecycle contracts. It can start once.
 // Shutdown cancels work and waits. A deadline does not stop the background
@@ -230,7 +198,7 @@ func New(r *runtime.Runner, cfg Config) (*Channel, error) {
 		}
 	}
 	for _, s := range []string{cfg.Subject, cfg.AnswerSubject, cfg.ResultSubject} {
-		if !validSubject(s) {
+		if !natswire.ValidSubject(s) {
 			return nil, errors.New("bonnie: channel/nats: subjects must be nonempty literal NATS subjects")
 		}
 	}
@@ -284,13 +252,6 @@ func nkeyOption(seed string) (gonats.Option, error) {
 		defer key.Wipe()
 		return key.Sign(nonce)
 	}), nil
-}
-
-func validSubject(s string) bool {
-	if s == "" || strings.ContainsAny(s, "*>\\") || strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
-		return false
-	}
-	return !slices.Contains(strings.Split(s, "."), "")
 }
 
 // Name implements channel.Channel.

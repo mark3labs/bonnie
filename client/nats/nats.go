@@ -25,9 +25,9 @@ import (
 
 	gonats "github.com/nats-io/nats.go"
 
-	protocol "github.com/mark3labs/bonnie/channel/nats"
 	"github.com/mark3labs/bonnie/internal/natswire"
-	"github.com/mark3labs/bonnie/runtime"
+	"github.com/mark3labs/bonnie/wire"
+	protocol "github.com/mark3labs/bonnie/wire/nats"
 )
 
 // Task is the channel wire task. Its identity field is TaskID, not ID.
@@ -257,8 +257,8 @@ func (c *Client) submit(ctx context.Context, subject string, task Task) (Receipt
 // that suspension on the same answer route use the same message identity,
 // even if responses change.
 // The outcome route must equal the configured base plus a safe agent token.
-func (c *Client) Answer(ctx context.Context, outcome Outcome, responses []runtime.InputResponse) (Receipt, error) {
-	if outcome.Version != 1 || !natswire.ValidID(outcome.TaskID) || !natswire.ValidID(outcome.RunID) || !natswire.ValidToken(outcome.AgentID) || outcome.State != runtime.RunWaiting || outcome.Suspend == nil || outcome.Suspend.ToolCallID == "" || len(responses) == 0 || outcome.Error != "" {
+func (c *Client) Answer(ctx context.Context, outcome Outcome, responses []wire.InputResponse) (Receipt, error) {
+	if outcome.Version != 1 || !natswire.ValidID(outcome.TaskID) || !natswire.ValidID(outcome.RunID) || !natswire.ValidToken(outcome.AgentID) || outcome.State != wire.RunWaiting || outcome.Suspend == nil || outcome.Suspend.ToolCallID == "" || len(responses) == 0 || outcome.Error != "" {
 		return Receipt{}, errors.New("bonnie: client/nats: invalid waiting outcome")
 	}
 	route := c.cfg.AnswerSubject + "." + outcome.AgentID

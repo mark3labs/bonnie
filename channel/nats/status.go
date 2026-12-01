@@ -12,57 +12,26 @@ import (
 
 	"github.com/mark3labs/bonnie/internal/natswire"
 	"github.com/mark3labs/bonnie/runtime"
+	protocol "github.com/mark3labs/bonnie/wire/nats"
 )
 
 // Target selects an exact attempt on its owning agent. All fields are required.
-type Target struct {
-	TaskID    string `json:"task_id"`
-	AttemptID string `json:"attempt_id"`
-	RunID     string `json:"run_id"`
-	AgentID   string `json:"agent_id"`
-}
+type Target = protocol.Target
 
 // StatusEvent reports durable acceptance or a journalled run-state change.
 // Delivery is at least once. EventID is stable across publication retries.
-// Seq is a per-run journal cursor; acceptance uses zero. No agent activity,
-// prompts, tool arguments, or response text are included.
-type StatusEvent struct {
-	Version int `json:"version"`
-	Target
-	EventID string           `json:"event_id"`
-	Type    string           `json:"type"`
-	Seq     int              `json:"seq"`
-	Time    time.Time        `json:"time"`
-	State   runtime.RunState `json:"state"`
-}
+type StatusEvent = protocol.StatusEvent
 
 // StatusRequest queries an exact attempt. Queries use NATS request/reply.
-type StatusRequest struct {
-	Version int `json:"version"`
-	Target
-	// TurnID optionally scopes cancellation to the observed turn.
-	TurnID string `json:"turn_id,omitempty"`
-}
+type StatusRequest = protocol.StatusRequest
 
 // CancelRequest requests cancellation of an active or parked turn. It cannot
 // undo external effects. Finished runs are harmless no-ops.
-type CancelRequest = StatusRequest
+type CancelRequest = protocol.CancelRequest
 
 // Status is a current attempt snapshot. Active means this process is executing
 // it; a saved running state with Active false is interrupted, not proof of work.
-// Error reports a rejected query or command. CancelRequested is not completion.
-type Status struct {
-	Version int `json:"version"`
-	Target
-	State           runtime.RunState        `json:"state,omitempty"`
-	Active          bool                    `json:"active"`
-	Seq             int                     `json:"seq"`
-	Suspend         *runtime.SuspendRequest `json:"suspend,omitempty"`
-	CancelStatus    string                  `json:"cancel_status,omitempty"`
-	TurnID          string                  `json:"turn_id,omitempty"`
-	CancelRequested bool                    `json:"cancel_requested,omitempty"`
-	Error           string                  `json:"error,omitempty"`
-}
+type Status = protocol.Status
 
 type taskAdmission struct {
 	Target
@@ -162,7 +131,7 @@ func (c *Channel) flushStatuses(ctx context.Context) error {
 }
 
 func (c *Channel) publishStatus(ctx context.Context, ev StatusEvent) error {
-	ev.EventID = streamName("bonnie-status-", ev.RunID+":"+ev.Type+":"+strconv.Itoa(ev.Seq))
+	ev.EventID = natswire.HashedName("bonnie-status-", ev.RunID+":"+ev.Type+":"+strconv.Itoa(ev.Seq))
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return err
@@ -261,7 +230,7 @@ func (c *Channel) startStatusControls(ctx context.Context, nc *gonats.Conn) erro
 		sub, err := nc.Subscribe(route.base+"."+c.cfg.AgentID, func(msg *gonats.Msg) {
 			// Control routes are request/reply only. Never publish to a caller-selected
 			// route unless it is a NATS inbox. Use permissions to protect these routes.
-			if !validSubject(msg.Reply) || len(msg.Reply) < 7 || msg.Reply[:7] != "_INBOX." {
+			if !natswire.ValidSubject(msg.Reply) || len(msg.Reply) < 7 || msg.Reply[:7] != "_INBOX." {
 				return
 			}
 			var req StatusRequest

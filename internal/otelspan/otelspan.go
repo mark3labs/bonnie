@@ -23,13 +23,3 @@ func (s span) Events() []sdktrace.Event         { return s.events }
 func Rewrite(s sdktrace.ReadOnlySpan, attrs []attribute.KeyValue, events []sdktrace.Event) sdktrace.ReadOnlySpan {
 	return span{ReadOnlySpan: s, attrs: attrs, events: events}
 }
-
-// Value returns the value of key on s, and false when s does not have it.
-func Value(s sdktrace.ReadOnlySpan, key attribute.Key) (attribute.Value, bool) {
-	for _, kv := range s.Attributes() {
-		if kv.Key == key {
-			return kv.Value, true
-		}
-	}
-	return attribute.Value{}, false
-}

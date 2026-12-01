@@ -16,6 +16,7 @@ import (
 
 	"github.com/mark3labs/bonnie/internal/runsui"
 	"github.com/mark3labs/bonnie/internal/selection"
+	"github.com/mark3labs/bonnie/internal/termtheme"
 	"github.com/mark3labs/bonnie/runtime"
 )
 
@@ -699,11 +700,11 @@ func (m model) header(w int) string {
 	case !m.snap.Done():
 		parts = append(parts, m.spin.View()+sCyan.Render(fmt.Sprintf(" %d running", c.Running)))
 	case c.Failed > 0 || m.snap.Err != "":
-		parts = append(parts, badge("FAIL", colorRed))
+		parts = append(parts, badge("FAIL", termtheme.Red))
 	case c.Evals == 0:
-		parts = append(parts, badge("NO EVALS", colorYellow))
+		parts = append(parts, badge("NO EVALS", termtheme.Yellow))
 	default:
-		parts = append(parts, badge("PASS", colorGreen))
+		parts = append(parts, badge("PASS", termtheme.Green))
 	}
 	parts = append(parts,
 		sGreen.Render(fmt.Sprintf("✓ %d", c.Passed)),
@@ -718,7 +719,7 @@ func (m model) header(w int) string {
 			sRed.Render(fmt.Sprintf("%d failed", c.Scores["failed"])))
 	}
 	parts = append(parts, sMuted.Render(m.elapsed()))
-	return row(" "+title, strings.Join(parts, "  ")+" ", w)
+	return termtheme.Row(" "+title, strings.Join(parts, "  ")+" ", w)
 }
 
 func (m model) elapsed() string {
@@ -732,13 +733,13 @@ func (m model) elapsed() string {
 func (m model) footer(w int) string {
 	switch {
 	case m.confirmStop:
-		return fit(" "+sYellow.Render("Evals are still running. Press q again to stop them, or any other key to continue."), w)
+		return termtheme.Fit(" "+sYellow.Render("Evals are still running. Press q again to stop them, or any other key to continue."), w)
 	case m.notice != "" && m.noticeOK:
-		return fit(" "+sGreen.Render(m.notice), w)
+		return termtheme.Fit(" "+sGreen.Render(m.notice), w)
 	case m.notice != "":
-		return fit(" "+sRed.Render(m.notice), w)
+		return termtheme.Fit(" "+sRed.Render(m.notice), w)
 	case m.starting:
-		return fit(" "+m.spin.View()+sCyan.Render(" starting the rerun…"), w)
+		return termtheme.Fit(" "+m.spin.View()+sCyan.Render(" starting the rerun…"), w)
 	}
 	keys := []string{"↑↓ select", "tab focus", "1-3 tab", "f failed only", "q quit"}
 	if m.snap.Done() && m.rerun != nil {
@@ -760,7 +761,7 @@ func (m model) footer(w int) string {
 		key, rest, _ := strings.Cut(k, " ")
 		b.WriteString(sKey.Render(key) + " " + sMuted.Render(rest))
 	}
-	return fit(" "+b.String(), w)
+	return termtheme.Fit(" "+b.String(), w)
 }
 
 func (m *model) listPanel(w, h int) string {
@@ -789,10 +790,10 @@ func (m *model) listPanel(w, h int) string {
 				// A result from an earlier run is muted, with that run's time.
 				right = sFaint.Render(runTime(r.Run) + " " + m.duration(r))
 			}
-			line = row(" "+resultGlyph(r.Status, m.spin.View())+" "+evalName(r.Name), right+" ", inner)
+			line = termtheme.Row(" "+resultGlyph(r.Status, m.spin.View())+" "+evalName(r.Name), right+" ", inner)
 		}
 		if i == m.sel {
-			line = highlight(line, inner, focused)
+			line = termtheme.Highlight(line, inner, focused)
 		}
 		lines = append(lines, line)
 	}
@@ -800,7 +801,7 @@ func (m *model) listPanel(w, h int) string {
 	if m.failedOnly {
 		title += " · failed"
 	}
-	return panel(title, fmt.Sprintf("%d of %d", min(m.sel+1, len(m.items)), len(m.items)), strings.Join(lines, "\n"), w, h, focused)
+	return termtheme.Panel(title, fmt.Sprintf("%d of %d", min(m.sel+1, len(m.items)), len(m.items)), strings.Join(lines, "\n"), w, h, focused)
 }
 
 func (m model) duration(r Result) string {
@@ -853,7 +854,7 @@ func (m *model) detailPanel(w, h int) string {
 	} else if m.sel < len(m.items) && len(m.items) > 0 && m.items[m.sel].build {
 		title = "Build output"
 	}
-	return panel(title, footer, strings.Join(body, "\n"), w, h, focused)
+	return termtheme.Panel(title, footer, strings.Join(body, "\n"), w, h, focused)
 }
 
 func (m model) detailLines(w int) []string {
@@ -916,7 +917,7 @@ func (m model) scoreLines(r Result, w int) []string {
 			}
 			out = append(out, fmt.Sprintf("%s %s %s  %s %s %s%s",
 				sCyan.Render(fmt.Sprintf("%-8s", rep.Kind)),
-				sText.Render(fit(ansi.Strip(oneLine(rep.Label, labelW)), labelW)),
+				sText.Render(termtheme.Fit(ansi.Strip(termtheme.OneLine(rep.Label, labelW)), labelW)),
 				st.Render(fmt.Sprintf("%6.3f", rep.Value)),
 				bar(rep, 12),
 				sMuted.Render(fmt.Sprintf("%-9s", Bounds(rep))),
@@ -926,7 +927,7 @@ func (m model) scoreLines(r Result, w int) []string {
 			} else if rep.Reason != "" {
 				out = append(out, wrap("  ↳ "+rep.Reason, w, sReason)...)
 			}
-			if oneLine(rep.Label, labelW) != rep.Label && rep.Kind == "llm" {
+			if termtheme.OneLine(rep.Label, labelW) != rep.Label && rep.Kind == "llm" {
 				out = append(out, wrap("  "+rep.Label, w, sMuted)...)
 			}
 		}
@@ -993,7 +994,7 @@ func (m model) modelLines(r Result, w int) []string {
 		models []string
 	}{{"agent", agent}, {"judge", judges}, {"llm judge", llms}} {
 		if len(l.models) > 0 {
-			out = append(out, fit(sMuted.Render(fmt.Sprintf("%-10s", l.label))+sText.Render(strings.Join(l.models, ", ")), w))
+			out = append(out, termtheme.Fit(sMuted.Render(fmt.Sprintf("%-10s", l.label))+sText.Render(strings.Join(l.models, ", ")), w))
 		}
 	}
 	if len(out) > 0 {
@@ -1014,15 +1015,6 @@ func scrollTo(sel, top, rows, n int) int {
 		top = sel - rows + 1
 	}
 	return max(0, min(top, max(0, n-rows)))
-}
-
-// oneLine folds s onto one line and caps it at n cells.
-func oneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if n <= 0 {
-		return ""
-	}
-	return ansi.Truncate(s, n, "…")
 }
 
 // runTime renders the start time in a run ID ("20261029-120000", or

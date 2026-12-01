@@ -15,14 +15,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--region` stores the region of an `amazon-bedrock` key.
   `auth login openai --api-key-stdin` stores an OpenAI API key; without the
   flag, `auth login openai` is still ChatGPT/Codex OAuth.
+- Package `wire/nats` holds the NATS task protocol: `Task`, `Answer`,
+  `Result`, `Target`, `StatusEvent`, `StatusRequest`, `CancelRequest`,
+  `Status`, `Subjects`, the subject rules, the default stream names, and
+  `EnsureStream`. It imports no executor, journal, or server channel.
+- `chat.Claims` is a bounded set of platform delivery IDs. The Slack, GitHub,
+  and Discord channels use it to refuse a repeated webhook delivery; an
+  adapter of your own can use it too.
+
+- **Workspace skills work in Docker and Microsandbox.** `WithWorkspaceSkills`
+  now scans the workspace of these sandboxes in the guest, through the
+  execution path that the tools use. The image needs `sh`, `stat` and `head`.
+  Before, these sandboxes returned an unsupported error.
 
 ### Changed
+
+- **`client/nats` no longer links the executor or the SQLite journal.** It
+  imports `wire` and `wire/nats`, not `runtime` and `channel/nats`. The names
+  in `channel/nats` and `client/nats` are aliases of the `wire/nats` types, and
+  the `channel/nats` functions call the `wire/nats` ones, so code that uses
+  them does not change. `depguard` (`clients-stay-small`) keeps `wire/...` and
+  `client/...` free of `runtime`, `channel/...`, and `sandbox`.
+- The terminal interface (`internal/tui`) imports `wire`, not `runtime`.
+  `bonnie runs` and `bonnie eval` take their palette and panel layout from one
+  internal package. No screen changes.
 
 - **The development shell is [devenv](https://devenv.sh), not the flake.**
   `devenv.nix` and `devenv.yaml` replace `devShells` in `flake.nix`; enter the
   shell with `devenv shell`, or `direnv allow` through `.envrc`. The tools,
   `GOPATH` under `.direnv/`, and `LD_LIBRARY_PATH` do not change. The flake
   still supplies the packages, apps, and overlay that a user installs.
+
+### Removed
+
+- The `bonnie-skillfs` guest helper, `scripts/build-skillfs.sh`, and the two
+  helper binaries that each release embedded. No code installed them.
 
 ## [0.38.0] — 2026-10-30
 

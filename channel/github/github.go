@@ -56,7 +56,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mark3labs/bonnie/channel"
@@ -249,8 +248,7 @@ type Channel struct {
 	http *http.Client
 	post chat.Delivery
 
-	seenMu sync.Mutex
-	seen   map[string]bool
+	claims chat.Claims
 }
 
 var (
@@ -291,7 +289,6 @@ func New(r *runtime.Runner, cfg Config) (*Channel, error) {
 		key:  key,
 		http: hc,
 		post: chat.Delivery{Client: hc, Prefix: "channel/github"},
-		seen: make(map[string]bool),
 	}, nil
 }
 
@@ -504,21 +501,7 @@ func (c *Channel) verify(signature string, body []byte) bool {
 // The map is bounded and process-local: a restart forgets it, and a
 // duplicate delivery after a restart is a steered message at worst, not a
 // lost one.
-func (c *Channel) claim(deliveryID string) bool {
-	if deliveryID == "" {
-		return true
-	}
-	c.seenMu.Lock()
-	defer c.seenMu.Unlock()
-	if c.seen[deliveryID] {
-		return false
-	}
-	if len(c.seen) >= 4096 {
-		c.seen = make(map[string]bool)
-	}
-	c.seen[deliveryID] = true
-	return true
-}
+func (c *Channel) claim(deliveryID string) bool { return c.claims.Claim(deliveryID) }
 
 // normalise turns one delivery into a turn, or nil when the event is not
 // for the agent. It also returns the comment ID to acknowledge with an
