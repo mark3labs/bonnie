@@ -3,16 +3,16 @@
     "bonnie-release": {
       "flake": false,
       "locked": {
-        "lastModified": 1793358069,
-        "narHash": "sha256-3K+cbU1sEzA9ClSQEpVMbosUnCcvrhrT25eOUld4Kxs=",
+        "lastModified": 1796132232,
+        "narHash": "sha256-m2F6EUvm2D+KRyRX+v97FrNEe28GiYlzBP7Zp5Cievo=",
         "owner": "mark3labs",
         "repo": "bonnie",
-        "rev": "2fb2192cf9b202779b3e902c9c3149ac82e2c29a",
+        "rev": "d1846d9977691312a7e0bc01270d71ddc11d6c38",
         "type": "github"
       },
       "original": {
         "owner": "mark3labs",
-        "ref": "v0.38.0",
+        "ref": "v0.39.0",
         "repo": "bonnie",
         "type": "github"
       }
