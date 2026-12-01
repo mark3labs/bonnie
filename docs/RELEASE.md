@@ -85,6 +85,38 @@ indefinitely**, **reachable over HTTP**. State the limits from the current
 
 ## History
 
+### `v0.39.0`, 2026-12-01 — publication verified
+
+- [x] Before tagging, `task release-check`, `task release-snapshot`, and
+      `task check` pass at `11e4fe9`. The release commit adds only the
+      changelog section.
+- [x] No `replace` directive is committed in framework or example modules.
+- [x] `test`, `examples`, and `lint` pass on master at tagged commit
+      `d1846d9977691312a7e0bc01270d71ddc11d6c38` (CI run `46658266365`).
+- [x] The dated changelog section states the claims and the limits. The
+      workspace skill limit and the provider login limit are rewritten, and a
+      limit for `chat.Claims` is new; `scripts/release-notes.sh v0.39.0`
+      extracts it.
+- [x] Annotated tag pushed; release run `46660061639` passes, including
+      `nix-release-pin` (`5c6de73`). Both downloaded archive checksums verify.
+      The static amd64 binary prints `bonnie 0.39.0`, refuses
+      `--sandbox none` naming alternatives, and `auth login` has
+      `--api-key-stdin` and `--region`.
+- [x] All five examples pin v0.39.0 after publication; `task examples-pin`
+      builds each one.
+
+**Version choice.** MINOR under the pre-1.0 convention: API key storage in
+`auth login <provider>`, workspace skill discovery in Docker and
+Microsandbox, package `wire/nats`, and `chat.Claims` are added. No exported
+symbol is removed; the NATS names in `channel/nats` and `client/nats` are
+aliases. The `bonnie-skillfs` helper is removed.
+
+**Validation limits.** CI excludes the Chromium live-state and end-to-end
+tests. The arm64 binary, live-model behavior, a stored API key against a
+live provider, and workspace discovery in a Docker or Microsandbox guest
+from the published binary were not executed. `nix run
+github:mark3labs/bonnie -- version` was not run.
+
 ### `v0.37.0`, 2026-10-29 — publication verified
 
 - [x] Before tagging, `task check`, `task release-check`, and
