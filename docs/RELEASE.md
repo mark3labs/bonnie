@@ -85,6 +85,35 @@ indefinitely**, **reachable over HTTP**. State the limits from the current
 
 ## History
 
+### `v0.39.1`, 2026-12-05 — publication verified
+
+- [x] Before tagging, `task release-check`, `task release-snapshot`, and
+      `task check` pass at `d599ef5`. The release commit adds only the
+      changelog section.
+- [x] No `replace` directive is committed in framework or example modules.
+- [x] `test`, `examples`, and `lint` pass on master at tagged commit
+      `e7c49c5708ce5d667805027a98e400cbd23be798` (CI run `47525600951`).
+- [x] The dated changelog section states the claims and the limits. The
+      limits are those of `v0.39.0`: `README.md` did not change, and the fix
+      makes none of them false. `scripts/release-notes.sh v0.39.1` extracts
+      it.
+- [x] Annotated tag pushed; release run `47526818130` passes, including
+      `nix-release-pin` (`2b64564`). Both downloaded archive checksums verify.
+      The static amd64 binary prints `bonnie 0.39.1`.
+- [x] All five examples pin v0.39.1 after publication; `task examples-pin`
+      builds each one.
+
+**Version choice.** PATCH: the schedule engine no longer saves a failed run
+with its error value, and `schedule.Work` reads journals that already hold
+such a record (#66). No exported symbol is removed or changed.
+
+**Validation limits.** CI excludes the Chromium live-state and end-to-end
+tests. The arm64 binary and live-model behavior were not executed. The
+schedule fix is proven by `schedule/failed_run_test.go`, not from the
+published binary: no agent built on v0.39.1 was started on a journal with a
+failed scheduled run. `nix run github:mark3labs/bonnie -- version` was not
+run.
+
 ### `v0.39.0`, 2026-12-01 — publication verified
 
 - [x] Before tagging, `task release-check`, `task release-snapshot`, and
