@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failed scheduled run no longer stops the agent from starting.** The
+  schedule engine saved a failed run with its error value, which encodes as a
+  JSON object and cannot be decoded. Every later start replayed that record
+  and exited with `schedule: decode occurrence`. The engine now saves the
+  message only, in the occurrence's `Error`, and reads journals that already
+  hold such a record.
+
 ## [0.39.0] — 2026-12-01
 
 **`auth login` stores provider API keys, and workspace skills work in each

@@ -397,6 +397,12 @@ func (e *Engine) runWork(ctx context.Context, o *Occurrence, w *Work, receiver c
 				w.Result, err = receiver.RunDispatch(ctx, w.Receipt, dp.Input.Text, channel.SendOptions{Auth: dp.Auth, Context: dp.Input.Context, Title: dp.Input.Title, Trigger: trigger, TurnPolicy: channel.PolicyQueue})
 			}
 		}
+		if w.Result != nil {
+			// A failed turn returns its error in the run as well. An error
+			// value has no JSON form that can be read back, so the saved
+			// occurrence keeps the message in Error instead.
+			w.Result.Err = nil
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return workStep{stop: true}, err
@@ -419,7 +425,6 @@ func (e *Engine) runWork(ctx context.Context, o *Occurrence, w *Work, receiver c
 		if w.Result.State == runtime.RunFailed || w.Result.State == runtime.RunCancelled {
 			return workStep{stop: true}, e.fail(ctx, *o, errors.New("bonnie: schedule: agent execution failed"))
 		}
-		w.Result.Err = nil
 		if err := e.save(ctx, *o); err != nil {
 			return workStep{stop: true}, err
 		}

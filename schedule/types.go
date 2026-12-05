@@ -3,6 +3,7 @@ package schedule
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/mark3labs/bonnie/channel"
@@ -85,6 +86,36 @@ type Work struct {
 	Error     string                  `json:"error,omitempty"`
 	RetryAt   time.Time               `json:"retry_at,omitzero"`
 	Attempts  int                     `json:"attempts,omitempty"`
+}
+
+// UnmarshalJSON reads a saved Work. Releases through v0.39.0 could save a
+// failed run with its error value, which encodes as a JSON object and cannot
+// be decoded. The value is dropped here so those journals still load; the
+// occurrence's Error holds the message.
+func (w *Work) UnmarshalJSON(data []byte) error {
+	type plain Work
+	aux := struct {
+		*plain
+		Result json.RawMessage `json:"result,omitempty"`
+	}{plain: (*plain)(w)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	w.Result = nil
+	if len(aux.Result) == 0 || string(aux.Result) == "null" {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(aux.Result, &fields); err != nil {
+		return err
+	}
+	delete(fields, "Err")
+	result, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	w.Result = &runtime.Run{}
+	return json.Unmarshal(result, w.Result)
 }
 
 // Occurrence is an append-only snapshot of a schedule firing.
