@@ -311,7 +311,7 @@ func TestModelFirstTurnParks(t *testing.T) {
 	if m.state != statusWaiting {
 		t.Fatalf("state = %v, want waiting", m.state)
 	}
-	rendered := m.render()
+	rendered := m.View().Content
 	if !strings.Contains(rendered, "deploy the app") {
 		t.Errorf("transcript misses the user message:\n%s", rendered)
 	}
@@ -342,7 +342,7 @@ func TestModelResumeAnswersAQuestion(t *testing.T) {
 	if m.state != statusDone {
 		t.Fatalf("state = %v, want done", m.state)
 	}
-	rendered := m.render()
+	rendered := m.View().Content
 	if !strings.Contains(rendered, "done") {
 		t.Errorf("transcript misses the final answer:\n%s", rendered)
 	}
@@ -357,7 +357,7 @@ func TestModelRendersAssistantAnswer(t *testing.T) {
 	m, cmd := firstSend(t, m, "hi")
 	m = drive(t, m, cmd)
 
-	rendered := m.render()
+	rendered := m.View().Content
 	if !strings.Contains(rendered, "hello there") {
 		t.Errorf("transcript misses the assistant answer:\n%s", rendered)
 	}
@@ -539,7 +539,7 @@ func TestErrorShowsOnFailure(t *testing.T) {
 	if m.state != statusError {
 		t.Fatalf("state = %v, want error", m.state)
 	}
-	rendered := m.render()
+	rendered := m.View().Content
 	if !strings.Contains(rendered, "boom thing") {
 		t.Errorf("transcript misses the error:\n%s", rendered)
 	}

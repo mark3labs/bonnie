@@ -64,13 +64,35 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 	if err != nil {
 		return fmt.Errorf("bonnie: channel/nats: JetStream: %w", err)
 	}
+	if err := c.ensureJetStreams(ready, js); err != nil {
+		return err
+	}
+	if _, err := c.resultLimit(ready, js, nc); err != nil {
+		return err
+	}
+	ackWait, err := c.bindJetStreamConsumers(ready, js)
+	if err != nil {
+		return err
+	}
+	workCtx, stop := context.WithCancel(ctx)
+	c.js, c.conn = js, nc
+	if err := c.startStatusControls(workCtx, nc); err != nil {
+		stop()
+		return err
+	}
+	c.started, c.cancel, c.done, c.ackWait = true, stop, make(chan struct{}), ackWait
+	c.spawnJetStreamWorkers(workCtx, nc)
+	return nil
+}
+
+func (c *Channel) ensureJetStreams(ctx context.Context, js gonats.JetStreamContext) error {
 	if c.cfg.RootSubject != "" {
-		if err := EnsureStream(ready, js, c.cfg.ResultStream, []string{c.cfg.ResultSubject}, c.cfg.CreateStream); err != nil {
+		if err := EnsureStream(ctx, js, c.cfg.ResultStream, []string{c.cfg.ResultSubject}, c.cfg.CreateStream); err != nil {
 			return err
 		}
 	}
 	if c.cfg.EventSubject != "" {
-		if err := EnsureStream(ready, js, c.cfg.EventStream, []string{c.cfg.EventSubject}, c.cfg.CreateStream); err != nil {
+		if err := EnsureStream(ctx, js, c.cfg.EventStream, []string{c.cfg.EventSubject}, c.cfg.CreateStream); err != nil {
 			return err
 		}
 	}
@@ -78,26 +100,16 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 	if c.cfg.TargetedTasks {
 		inputSubjects = append(inputSubjects, c.cfg.Subject+".agent.*")
 	}
-	info, err := js.StreamInfo(c.cfg.Stream, gonats.Context(ready))
-	if errors.Is(err, gonats.ErrStreamNotFound) && c.cfg.CreateStream {
-		info, err = js.AddStream(&gonats.StreamConfig{Name: c.cfg.Stream, Subjects: inputSubjects, Storage: gonats.FileStorage}, gonats.Context(ready))
-		// Another agent can create the stream at the same time.
-		if err != nil {
-			info, err = js.StreamInfo(c.cfg.Stream, gonats.Context(ready))
+	if err := EnsureStream(ctx, js, c.cfg.Stream, inputSubjects, c.cfg.CreateStream); err != nil {
+		if c.cfg.TargetedTasks {
+			return fmt.Errorf("bonnie: channel/nats: input stream must retain targeted task routes: %w", err)
 		}
-	}
-	if err != nil {
 		return fmt.Errorf("bonnie: channel/nats: input stream: %w", err)
 	}
-	if !slices.Contains(info.Config.Subjects, c.cfg.Subject) || !slices.Contains(info.Config.Subjects, c.cfg.AnswerSubject+".*") || info.Config.Retention != gonats.LimitsPolicy {
-		return errors.New("bonnie: channel/nats: input stream must retain tasks and agent answer routes with limits retention")
-	}
-	if c.cfg.TargetedTasks && !slices.Contains(info.Config.Subjects, c.cfg.Subject+".agent.*") {
-		return errors.New("bonnie: channel/nats: input stream must retain targeted task routes")
-	}
-	if _, err := c.resultLimit(ready, js, nc); err != nil {
-		return err
-	}
+	return nil
+}
+
+func (c *Channel) bindJetStreamConsumers(ctx context.Context, js gonats.JetStreamContext) (time.Duration, error) {
 	var ackWait time.Duration
 	routes := []string{c.cfg.Subject, c.answerRoute()}
 	if c.cfg.TargetedTasks {
@@ -111,30 +123,27 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 		if i == 2 {
 			name = natswire.HashedName("bonnie-target-", c.cfg.Consumer+"."+subject)
 		}
-		ci, err := natswire.EnsurePullConsumer(ready, js, c.cfg.Stream, &gonats.ConsumerConfig{Durable: name, AckPolicy: gonats.AckExplicitPolicy, AckWait: defaultAckWait, DeliverPolicy: gonats.DeliverAllPolicy, ReplayPolicy: gonats.ReplayInstantPolicy, FilterSubject: subject, MaxAckPending: c.cfg.Concurrency, MaxWaiting: 1024})
+		ci, err := natswire.EnsurePullConsumer(ctx, js, c.cfg.Stream, &gonats.ConsumerConfig{Durable: name, AckPolicy: gonats.AckExplicitPolicy, AckWait: defaultAckWait, DeliverPolicy: gonats.DeliverAllPolicy, ReplayPolicy: gonats.ReplayInstantPolicy, FilterSubject: subject, MaxAckPending: c.cfg.Concurrency, MaxWaiting: 1024})
 		if err != nil {
-			return fmt.Errorf("bonnie: channel/nats: consumer: %w", err)
+			return 0, fmt.Errorf("bonnie: channel/nats: consumer: %w", err)
 		}
 		cc := ci.Config
 		if !natswire.CompatiblePullConsumer(cc, name, subject) {
-			return errors.New("bonnie: channel/nats: incompatible existing pull consumer")
+			return 0, errors.New("bonnie: channel/nats: incompatible existing pull consumer")
 		}
 		if ackWait == 0 || cc.AckWait < ackWait {
 			ackWait = cc.AckWait
 		}
 		sub, err := js.PullSubscribe(subject, name, gonats.Bind(c.cfg.Stream, name))
 		if err != nil {
-			return fmt.Errorf("bonnie: channel/nats: bind consumer: %w", err)
+			return 0, fmt.Errorf("bonnie: channel/nats: bind consumer: %w", err)
 		}
 		c.subs = append(c.subs, sub)
 	}
-	workCtx, stop := context.WithCancel(ctx)
-	c.js, c.conn = js, nc
-	if err := c.startStatusControls(workCtx, nc); err != nil {
-		stop()
-		return err
-	}
-	c.started, c.cancel, c.done, c.ackWait = true, stop, make(chan struct{}), ackWait
+	return ackWait, nil
+}
+
+func (c *Channel) spawnJetStreamWorkers(workCtx context.Context, nc *gonats.Conn) {
 	// Each agent requests one message only when it has a free execution slot.
 	// Alternate consumers so waiting answers cannot be starved by a task backlog.
 	var wg sync.WaitGroup
@@ -154,14 +163,15 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 			}
 		})
 	}
+	n := len(c.subs)
 	for agent := range c.cfg.Concurrency {
 		wg.Go(func() {
-			index := agent % len(routes)
+			index := agent % n
 			for workCtx.Err() == nil {
 				fetchCtx, cancel := context.WithTimeout(workCtx, 250*time.Millisecond)
 				msgs, err := c.subs[index].Fetch(1, gonats.Context(fetchCtx))
 				cancel()
-				index = (index + 1) % len(routes)
+				index = (index + 1) % n
 				if err != nil {
 					if workCtx.Err() != nil {
 						return
@@ -193,7 +203,6 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 		}
 		close(c.done)
 	}()
-	return nil
 }
 
 // cacheKey keeps existing journal keys when they fit. Hash the full key when

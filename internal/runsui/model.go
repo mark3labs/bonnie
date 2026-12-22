@@ -954,31 +954,19 @@ func (m model) release() (tea.Model, tea.Cmd) {
 // is drawn only on the rows and cells of the panel's body: the frame around
 // it holds other text.
 func (m model) highlight(frame string) string {
-	lines := strings.Split(frame, "\n")
 	if !m.selScroll {
+		lines := strings.Split(frame, "\n")
 		return strings.Join(m.textSel.Highlight(lines, 0, sSelection), "\n")
 	}
 	a := m.selArea
 	if a != m.mainBody() || !m.mainScrolls() {
 		return frame
 	}
-	top, bottom := a.y, min(len(lines), a.y+a.h)
+	h := a.h
 	if m.searching {
-		bottom-- // the search field is on the last row
+		h-- // the search field is on the last row
 	}
-	if top >= bottom {
-		return frame
-	}
-	cells := make([]string, 0, bottom-top)
-	for _, l := range lines[top:bottom] {
-		cells = append(cells, ansi.Cut(l, a.x, a.x+a.w))
-	}
-	cells = m.textSel.Highlight(cells, m.main.YOffset(), sSelection)
-	for i, c := range cells {
-		l := lines[top+i]
-		lines[top+i] = ansi.Cut(l, 0, a.x) + c + ansi.Cut(l, a.x+a.w, ansi.StringWidth(l))
-	}
-	return strings.Join(lines, "\n")
+	return m.textSel.HighlightRegion(frame, a.x, a.y, a.w, h, m.main.YOffset(), sSelection)
 }
 
 func (m model) wheel(ms tea.Mouse) (tea.Model, tea.Cmd) {

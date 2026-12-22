@@ -263,6 +263,77 @@ func firstLine(s string) string {
 	return s
 }
 
+type dockerContainerInspect struct {
+	Config struct {
+		Image, User string
+		Labels      map[string]string
+	}
+	HostConfig struct {
+		Privileged                                                       bool
+		NetworkMode, PidMode, IpcMode, UTSMode, UsernsMode, CgroupnsMode string
+		Binds, CapAdd, SecurityOpt                                       []string
+		Devices                                                          []json.RawMessage
+		Memory                                                           int64
+	}
+	Mounts []json.RawMessage
+}
+
+func parseDockerMemory(spec string) (int64, bool) {
+	if spec == "" {
+		return 0, true
+	}
+	// Docker reports bytes. Compare against Docker's accepted binary suffixes.
+	v := strings.ToLower(spec)
+	multiplier := int64(1)
+	if len(v) > 0 {
+		switch v[len(v)-1] {
+		case 'k':
+			multiplier = 1024
+		case 'm':
+			multiplier = 1024 * 1024
+		case 'g':
+			multiplier = 1024 * 1024 * 1024
+		}
+		if multiplier != 1 {
+			v = v[:len(v)-1]
+		}
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n * multiplier, true
+}
+
+func (p *DockerProvider) matchesIsolation(got dockerContainerInspect, runID string) bool {
+	h := got.HostConfig
+	networkOK := h.NetworkMode == "default" || h.NetworkMode == "bridge"
+	if p.policy.Mode == NetworkDenyAll {
+		networkOK = h.NetworkMode == "none"
+	}
+	wantMemory, ok := parseDockerMemory(p.memory)
+	if !ok || h.Memory != wantMemory {
+		return false
+	}
+	identity, labeled := got.Config.Labels["bonnie.run"]
+	if !labeled || identity != runID || got.Config.Image != p.image || got.Config.User != p.user || !networkOK {
+		return false
+	}
+	if h.Privileged || len(got.Mounts) > 0 || len(h.Binds) > 0 || len(h.CapAdd) > 0 || len(h.Devices) > 0 || len(h.SecurityOpt) > 0 {
+		return false
+	}
+	if h.PidMode != "" || h.UTSMode != "" || h.UsernsMode != "" {
+		return false
+	}
+	if h.IpcMode != "" && h.IpcMode != "private" && h.IpcMode != "shareable" {
+		return false
+	}
+	if h.CgroupnsMode != "" && h.CgroupnsMode != "private" {
+		return false
+	}
+	return true
+}
+
 // checkContainer refuses adoption unless identity and host controls match.
 // Labels alone do not prove isolation: privileged mode, mounts, namespaces,
 // extra capabilities, and a changed network must also be checked.
@@ -271,53 +342,11 @@ func (p *DockerProvider) checkContainer(ctx context.Context, name, runID string)
 	if err := cliError("inspect controls "+name, firstLine(stderr), code, err); err != nil {
 		return err
 	}
-	var got struct {
-		Config struct {
-			Image, User string
-			Labels      map[string]string
-		}
-		HostConfig struct {
-			Privileged                                                       bool
-			NetworkMode, PidMode, IpcMode, UTSMode, UsernsMode, CgroupnsMode string
-			Binds, CapAdd, SecurityOpt                                       []string
-			Devices                                                          []json.RawMessage
-			Memory                                                           int64
-		}
-		Mounts []json.RawMessage
-	}
+	var got dockerContainerInspect
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		return fmt.Errorf("bonnie: sandbox: inspect controls: %w", err)
 	}
-	h := got.HostConfig
-	networkOK := h.NetworkMode == "default" || h.NetworkMode == "bridge"
-	if p.policy.Mode == NetworkDenyAll {
-		networkOK = h.NetworkMode == "none"
-	}
-	var memoryOK bool
-	if p.memory != "" {
-		// Docker reports bytes. Compare against Docker's accepted binary suffixes.
-		v := strings.ToLower(p.memory)
-		multiplier := int64(1)
-		if len(v) > 0 {
-			switch v[len(v)-1] {
-			case 'k':
-				multiplier = 1024
-			case 'm':
-				multiplier = 1024 * 1024
-			case 'g':
-				multiplier = 1024 * 1024 * 1024
-			}
-			if multiplier != 1 {
-				v = v[:len(v)-1]
-			}
-		}
-		n, err := strconv.ParseInt(v, 10, 64)
-		memoryOK = err == nil && h.Memory == n*multiplier
-	} else {
-		memoryOK = h.Memory == 0
-	}
-	identity, labeled := got.Config.Labels["bonnie.run"]
-	if !labeled || identity != runID || got.Config.Image != p.image || got.Config.User != p.user || !networkOK || !memoryOK || h.Privileged || len(got.Mounts) > 0 || len(h.Binds) > 0 || len(h.CapAdd) > 0 || len(h.Devices) > 0 || len(h.SecurityOpt) > 0 || h.PidMode != "" || h.UTSMode != "" || h.UsernsMode != "" || (h.IpcMode != "" && h.IpcMode != "private" && h.IpcMode != "shareable") || (h.CgroupnsMode != "" && h.CgroupnsMode != "private") {
+	if !p.matchesIsolation(got, runID) {
 		return fmt.Errorf("%w: container %s identity or isolation controls differ; refuse adoption", ErrPolicyMismatch, name)
 	}
 	return nil

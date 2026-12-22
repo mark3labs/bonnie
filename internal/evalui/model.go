@@ -497,21 +497,7 @@ func (m model) wheel(ms tea.Mouse) (tea.Model, tea.Cmd) {
 // highlight draws the selection over the cells of the detail text.
 func (m model) highlight(frame string) string {
 	b := m.detailBody()
-	lines := strings.Split(frame, "\n")
-	top, bottom := b.y, min(len(lines), b.y+b.h)
-	if b.w == 0 || top >= bottom {
-		return frame
-	}
-	cells := make([]string, 0, bottom-top)
-	for _, l := range lines[top:bottom] {
-		cells = append(cells, ansi.Cut(l, b.x, b.x+b.w))
-	}
-	cells = m.textSel.Highlight(cells, m.detailTop, sSelection)
-	for i, c := range cells {
-		l := lines[top+i]
-		lines[top+i] = ansi.Cut(l, 0, b.x) + c + ansi.Cut(l, b.x+b.w, ansi.StringWidth(l))
-	}
-	return strings.Join(lines, "\n")
+	return m.textSel.HighlightRegion(frame, b.x, b.y, b.w, b.h, m.detailTop, sSelection)
 }
 
 func (m model) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {

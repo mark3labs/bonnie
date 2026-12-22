@@ -243,3 +243,12 @@ func TestRemoteOpensADraftPullRequest(t *testing.T) {
 		t.Errorf("repeat: same=%v prs=%d subagent=%d", again.Content == res.Content, len(gh.created), s.calls())
 	}
 }
+
+func TestRemoteOption(t *testing.T) {
+	t.Parallel()
+	var cfg RemoteConfig
+	cfg.Disabled = true
+	if opt := Remote(cfg); opt == nil {
+		t.Fatal("Remote returned nil option")
+	}
+}

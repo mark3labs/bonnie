@@ -576,3 +576,23 @@ func TestGateBeforeThreshold(t *testing.T) {
 		t.Fatalf("statuses = %v, want %v", status, want)
 	}
 }
+
+func TestTurnInspectorsAndScoreOptions(t *testing.T) {
+	t.Parallel()
+	decide, reqs := scripted(kit.DecisionAnswer{ID: "q", Type: kit.DecisionBoolean, Probability: 0.9})
+	e := New(t, testAgent(t, fakemodel.New(fakemodel.Say("ok"))), WithDecider(decide))
+	turn := e.Send("hi").Succeeded()
+	if len(turn.Records()) == 0 {
+		t.Fatal("turn.Records() is empty")
+	}
+	if u := turn.Usage(); u.TotalTokens < 0 {
+		t.Fatalf("unexpected negative token usage: %+v", u)
+	}
+	s := e.Judge(Bool("q", "ok?"), Model("custom/judge")).Label("custom-label").AtLeast(0.5)
+	if len(*reqs) != 1 || (*reqs)[0].Model != "custom/judge" {
+		t.Fatalf("judge requests = %+v, want model custom/judge", *reqs)
+	}
+	if s.Value() < 0.5 || s.report("t", false).Label != "custom-label" {
+		t.Fatalf("score = %v, label = %q", s.Value(), s.report("t", false).Label)
+	}
+}

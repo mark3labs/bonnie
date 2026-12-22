@@ -468,3 +468,10 @@ func TestApplyRefusesSymlinkedPaths(t *testing.T) {
 		t.Fatalf("a file was written outside the tree: %v", entries)
 	}
 }
+
+func TestLocalOption(t *testing.T) {
+	t.Parallel()
+	if opt := Local(Config{Disabled: true}); opt == nil {
+		t.Fatal("Local returned nil option")
+	}
+}

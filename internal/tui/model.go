@@ -1155,10 +1155,6 @@ func (m Model) mouseUp() (tea.Model, tea.Cmd) {
 	return m, selection.Copy(text)
 }
 
-func (m *Model) render() string {
-	return m.renderPrefix() + m.input.View() + m.helpFooter()
-}
-
 func (m *Model) renderPrefix() string {
 	// Also refresh here so a caller that builds a transcript directly gets a view.
 	m.syncViewport()
