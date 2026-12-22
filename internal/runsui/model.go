@@ -1123,7 +1123,9 @@ func (m *model) statusPanel(w, h int) string {
 	summary.WriteString(sMuted.Render(fmt.Sprintf("%d runs", len(m.cache))))
 	for _, s := range []runtime.RunState{runtime.RunRunning, runtime.RunWaiting, runtime.RunFailed} {
 		if counts[s] > 0 {
-			summary.WriteString("  " + stateGlyph(s, "●") + lipgloss.NewStyle().Foreground(stateColor(s)).Render(fmt.Sprintf(" %d", counts[s])))
+			summary.WriteString("  ")
+			summary.WriteString(stateGlyph(s, "●"))
+			summary.WriteString(lipgloss.NewStyle().Foreground(stateColor(s)).Render(fmt.Sprintf(" %d", counts[s])))
 		}
 	}
 	title := sAccent.Bold(true).Render("BONNIE") + sMuted.Render(" runs")
@@ -1522,9 +1524,12 @@ func helpText(w int) string {
 	var cols []string
 	for _, s := range sections {
 		var b strings.Builder
-		b.WriteString(sAccent.Bold(true).Render(s.title) + "\n")
+		b.WriteString(sAccent.Bold(true).Render(s.title))
+		b.WriteByte('\n')
 		for _, k := range s.keys {
-			b.WriteString(sKey.Render(fmt.Sprintf("%-16s", k[0])) + sText.Render(k[1]) + "\n")
+			b.WriteString(sKey.Render(fmt.Sprintf("%-16s", k[0])))
+			b.WriteString(sText.Render(k[1]))
+			b.WriteByte('\n')
 		}
 		cols = append(cols, b.String())
 	}

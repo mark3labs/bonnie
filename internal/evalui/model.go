@@ -745,7 +745,9 @@ func (m model) footer(w int) string {
 			b.WriteString(sFaint.Render("  ·  "))
 		}
 		key, rest, _ := strings.Cut(k, " ")
-		b.WriteString(sKey.Render(key) + " " + sMuted.Render(rest))
+		b.WriteString(sKey.Render(key))
+		b.WriteByte(' ')
+		b.WriteString(sMuted.Render(rest))
 	}
 	return termtheme.Fit(" "+b.String(), w)
 }
