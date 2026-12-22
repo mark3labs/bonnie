@@ -585,8 +585,8 @@ func TestTurnInspectorsAndScoreOptions(t *testing.T) {
 	if len(turn.Records()) == 0 {
 		t.Fatal("turn.Records() is empty")
 	}
-	if u := turn.Usage(); u.TotalTokens < 0 {
-		t.Fatalf("unexpected negative token usage: %+v", u)
+	if u := turn.Usage(); u.InputTokens != 1 || u.OutputTokens != 1 || u.TotalTokens != 2 {
+		t.Fatalf("usage = %+v, want {InputTokens:1 OutputTokens:1 TotalTokens:2}", u)
 	}
 	s := e.Judge(Bool("q", "ok?"), Model("custom/judge")).Label("custom-label").AtLeast(0.5)
 	if len(*reqs) != 1 || (*reqs)[0].Model != "custom/judge" {

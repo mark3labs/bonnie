@@ -70,7 +70,7 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 	if _, err := c.resultLimit(ready, js, nc); err != nil {
 		return err
 	}
-	ackWait, err := c.bindJetStreamConsumers(ready, js)
+	pullSubs, ackWait, err := c.bindJetStreamConsumers(ready, js)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (c *Channel) startJetStream(ctx context.Context, nc *gonats.Conn) error {
 		return err
 	}
 	c.started, c.cancel, c.done, c.ackWait = true, stop, make(chan struct{}), ackWait
-	c.spawnJetStreamWorkers(workCtx, nc)
+	c.spawnJetStreamWorkers(workCtx, nc, pullSubs)
 	return nil
 }
 
@@ -109,12 +109,13 @@ func (c *Channel) ensureJetStreams(ctx context.Context, js gonats.JetStreamConte
 	return nil
 }
 
-func (c *Channel) bindJetStreamConsumers(ctx context.Context, js gonats.JetStreamContext) (time.Duration, error) {
+func (c *Channel) bindJetStreamConsumers(ctx context.Context, js gonats.JetStreamContext) ([]*gonats.Subscription, time.Duration, error) {
 	var ackWait time.Duration
 	routes := []string{c.cfg.Subject, c.answerRoute()}
 	if c.cfg.TargetedTasks {
 		routes = append(routes, c.cfg.Subject+".agent."+c.cfg.AgentID)
 	}
+	pullSubs := make([]*gonats.Subscription, 0, len(routes))
 	for i, subject := range routes {
 		name := c.cfg.Consumer
 		if i == 1 {
@@ -125,25 +126,26 @@ func (c *Channel) bindJetStreamConsumers(ctx context.Context, js gonats.JetStrea
 		}
 		ci, err := natswire.EnsurePullConsumer(ctx, js, c.cfg.Stream, &gonats.ConsumerConfig{Durable: name, AckPolicy: gonats.AckExplicitPolicy, AckWait: defaultAckWait, DeliverPolicy: gonats.DeliverAllPolicy, ReplayPolicy: gonats.ReplayInstantPolicy, FilterSubject: subject, MaxAckPending: c.cfg.Concurrency, MaxWaiting: 1024})
 		if err != nil {
-			return 0, fmt.Errorf("bonnie: channel/nats: consumer: %w", err)
+			return nil, 0, fmt.Errorf("bonnie: channel/nats: consumer: %w", err)
 		}
 		cc := ci.Config
 		if !natswire.CompatiblePullConsumer(cc, name, subject) {
-			return 0, errors.New("bonnie: channel/nats: incompatible existing pull consumer")
+			return nil, 0, errors.New("bonnie: channel/nats: incompatible existing pull consumer")
 		}
 		if ackWait == 0 || cc.AckWait < ackWait {
 			ackWait = cc.AckWait
 		}
 		sub, err := js.PullSubscribe(subject, name, gonats.Bind(c.cfg.Stream, name))
 		if err != nil {
-			return 0, fmt.Errorf("bonnie: channel/nats: bind consumer: %w", err)
+			return nil, 0, fmt.Errorf("bonnie: channel/nats: bind consumer: %w", err)
 		}
 		c.subs = append(c.subs, sub)
+		pullSubs = append(pullSubs, sub)
 	}
-	return ackWait, nil
+	return pullSubs, ackWait, nil
 }
 
-func (c *Channel) spawnJetStreamWorkers(workCtx context.Context, nc *gonats.Conn) {
+func (c *Channel) spawnJetStreamWorkers(workCtx context.Context, nc *gonats.Conn, pullSubs []*gonats.Subscription) {
 	// Each agent requests one message only when it has a free execution slot.
 	// Alternate consumers so waiting answers cannot be starved by a task backlog.
 	var wg sync.WaitGroup
@@ -163,13 +165,13 @@ func (c *Channel) spawnJetStreamWorkers(workCtx context.Context, nc *gonats.Conn
 			}
 		})
 	}
-	n := len(c.subs)
+	n := len(pullSubs)
 	for agent := range c.cfg.Concurrency {
 		wg.Go(func() {
 			index := agent % n
 			for workCtx.Err() == nil {
 				fetchCtx, cancel := context.WithTimeout(workCtx, 250*time.Millisecond)
-				msgs, err := c.subs[index].Fetch(1, gonats.Context(fetchCtx))
+				msgs, err := pullSubs[index].Fetch(1, gonats.Context(fetchCtx))
 				cancel()
 				index = (index + 1) % n
 				if err != nil {
