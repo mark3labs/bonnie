@@ -998,6 +998,21 @@ func (r *Runner) Snapshot(ctx context.Context, runID string) (*Run, error) {
 	return run, nil
 }
 
+// cancelledState classifies a cancelled turn context as interrupted or
+// cancelled. Caller holds act.control.
+func (r *Runner) cancelledState(book context.Context, act *activeTurn, runID string) RunState {
+	state := RunCancelled
+	if act.interrupt {
+		state = RunInterrupted
+	}
+	if recs, err := r.journal.Replay(book, runID); err == nil {
+		if _, _, requested := cancellationState(recs); requested {
+			state = RunCancelled
+		}
+	}
+	return state
+}
+
 // turn runs one agent turn and classifies the outcome.
 func (r *Runner) turn(ctx context.Context, act *activeTurn, s *Session, prompt string, files []kit.LLMFilePart, resumed, continueSaved bool) (run *Run, err error) {
 	runID := s.runID
@@ -1032,17 +1047,8 @@ func (r *Runner) turn(ctx context.Context, act *activeTurn, s *Session, prompt s
 	agent, err := r.factory(ctx, s)
 	if err != nil {
 		if ctx.Err() != nil {
-			state := RunCancelled
 			act.control.Lock()
-			if act.interrupt {
-				state = RunInterrupted
-			}
-			if recs, replayErr := r.journal.Replay(book, runID); replayErr == nil {
-				_, _, requested := cancellationState(recs)
-				if requested {
-					state = RunCancelled
-				}
-			}
+			state := r.cancelledState(book, act, runID)
 			act.control.Unlock()
 			if cerr := r.checkpoint(book, runID, state); cerr != nil {
 				return nil, cerr
@@ -1096,10 +1102,7 @@ func (r *Runner) turn(ctx context.Context, act *activeTurn, s *Session, prompt s
 	}
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
-			state := RunCancelled
-			if act.interrupt {
-				state = RunInterrupted
-			}
+			state := r.cancelledState(book, act, runID)
 			if cerr := r.checkpoint(book, runID, state); cerr != nil {
 				return nil, cerr
 			}

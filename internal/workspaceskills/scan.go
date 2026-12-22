@@ -110,198 +110,241 @@ func safePath(p string) bool {
 func Scan(parent context.Context, source Source, p Policy, protected map[string]bool) (Result, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	result := Result{Complete: true}
-	visited := 0
-	ignoreBytes := 0
-	candidateBytes := 0
-	diagnosticSeen := map[string]bool{}
-	note := func(p, reason string) {
-		key := p + "\x00" + reason
-		if !diagnosticSeen[key] && len(result.Diagnostics) < 100 {
-			diagnosticSeen[key] = true
-			if len(p) > 512 {
-				p = p[:512]
-			}
-			result.Diagnostics = append(result.Diagnostics, fmt.Sprintf("%q: %s", p, reason))
-		}
+	s := &scanner{
+		ctx:            ctx,
+		source:         source,
+		policy:         p,
+		protected:      protected,
+		result:         Result{Complete: true},
+		diagnosticSeen: map[string]bool{},
 	}
-	var candidates []Skill
-	var walk func(string, int, string, []gitignore.Pattern)
-	walk = func(dir string, depth int, scope string, rules []gitignore.Pattern) {
-		if !result.Complete || ctx.Err() != nil || visited >= 10000 {
-			result.Complete = false
-			return
-		}
-		entries, partial, err := source.SkillDirectory(ctx, dir, 10000-visited)
-		if err != nil {
-			note(dir, "directory unavailable")
-			if dir == "." {
-				result.Complete = false
-			}
-			return
-		}
-		if len(entries) > 10000-visited {
-			result.Complete = false
-			note(dir, "directory protocol exceeded entry bound")
-			return
-		}
-		visited += len(entries)
-		if partial {
-			result.Complete = false
-			note(dir, "entry budget exhausted")
-			return
-		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
-		kinds := map[string]string{}
-		for _, e := range entries {
-			if !safePath(e.Name) || strings.Contains(e.Name, "/") {
-				result.Complete = false
-				note(dir, "invalid directory protocol")
-				return
-			}
-			if _, ok := kinds[e.Name]; ok {
-				result.Complete = false
-				return
-			}
-			kinds[e.Name] = e.Kind
-		}
-		if kinds[".git"] == "directory" || kinds[".git"] == "file" {
-			scope = dir
-			rules = nil
-		}
-		if kind, ok := kinds[".gitignore"]; ok {
-			if kind != "file" {
-				note(dir, "ignore rules are not a regular file; subtree skipped")
-				return
-			}
-			f, err := source.SkillFile(ctx, path.Join(dir, ".gitignore"), 64<<10)
-			if err != nil || len(f.Data) > 64<<10 || ignoreBytes+len(f.Data) > 1<<20 {
-				note(dir, "ignore rules unavailable or over budget; subtree skipped")
-				return
-			}
-			ignoreBytes += len(f.Data)
-			rules = append([]gitignore.Pattern(nil), rules...)
-			for line := range strings.SplitSeq(string(f.Data), "\n") {
-				line = strings.TrimSuffix(line, "\r")
-				if line == "" || strings.HasPrefix(line, "#") {
-					continue
-				}
-				// The matcher has no parser error channel. Detect malformed
-				// character classes before accepting this ignore stack.
-				check := strings.TrimPrefix(line, "!")
-				for segment := range strings.SplitSeq(check, "/") {
-					if _, err := path.Match(segment, ""); err != nil {
-						note(dir, "invalid ignore rules; subtree skipped")
-						return
-					}
-				}
-				rules = append(rules, gitignore.ParsePattern(line, segments(dir)))
-			}
-		}
-		matcher := gitignore.NewMatcher(rules)
-		for _, e := range entries {
-			if !result.Complete {
-				return
-			}
-			target := path.Join(dir, e.Name)
-			if e.Kind == "directory" {
-				if mandatory[e.Name] {
-					continue
-				}
-				skip := false
-				for _, g := range p.Exclude {
-					if excluded(g, target) {
-						skip = true
-						break
-					}
-				}
-				if skip || matcher.Match(segments(target), true) {
-					continue
-				}
-				if depth >= p.MaxDepth {
-					note(target, "depth limit reached")
-					continue
-				}
-				walk(target, depth+1, scope, rules)
-			} else if e.Kind == "file" && e.Name == "SKILL.md" && !matcher.Match(segments(target), false) {
-				parts := segments(target)
-				n := len(parts)
-				if n < 4 || parts[n-3] != "skills" || (parts[n-4] != ".agents" && parts[n-4] != ".kit") {
-					continue
-				}
-				owner := strings.Join(parts[:n-4], "/")
-				if owner == "" {
-					owner = "."
-				}
-				selectedScope := scope
-				if selectedScope == "" {
-					selectedScope = owner
-				}
-				f, err := source.SkillFile(ctx, target, p.MaxSkillBytes)
-				if err != nil || int64(len(f.Data)) > p.MaxSkillBytes {
-					note(target, "skill unavailable or over byte limit")
-					continue
-				}
-				again, err := source.SkillFile(ctx, target, p.MaxSkillBytes)
-				if err != nil || again.Identity != f.Identity || !bytes.Equal(again.Data, f.Data) {
-					note(target, "skill changed during scan")
-					continue
-				}
-				skill, err := Parse(target, selectedScope, f.Data)
-				if err != nil {
-					note(target, "invalid or incomplete skill")
-					continue
-				}
-				if skill == nil {
-					continue
-				}
-				if protected[skill.Name] {
-					note(target, "name conflicts with authored skill")
-					continue
-				}
-				candidateBytes += len(skill.Original) + len(skill.Body) + len(skill.Description)
-				if candidateBytes > 32<<20 {
-					result.Complete = false
-					note(target, "candidate memory budget reached")
-					return
-				}
-				candidates = append(candidates, *skill)
-			}
-		}
-	}
-	walk(".", 0, "", nil)
+	s.walk(".", 0, "", nil)
 	if err := parent.Err(); err != nil {
-		return result, err
+		return s.result, err
 	}
 	if ctx.Err() != nil {
-		result.Complete = false
-		note(".", "scan deadline reached")
+		s.result.Complete = false
+		s.note(".", "scan deadline reached")
 	}
-	if !result.Complete {
-		return result, nil
+	if !s.result.Complete {
+		return s.result, nil
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Source < candidates[j].Source })
+	s.finalize()
+	return s.result, nil
+}
+
+type scanner struct {
+	ctx            context.Context
+	source         Source
+	policy         Policy
+	protected      map[string]bool
+	result         Result
+	visited        int
+	ignoreBytes    int
+	candidateBytes int
+	diagnosticSeen map[string]bool
+	candidates     []Skill
+}
+
+func (s *scanner) note(p, reason string) {
+	key := p + "\x00" + reason
+	if !s.diagnosticSeen[key] && len(s.result.Diagnostics) < 100 {
+		s.diagnosticSeen[key] = true
+		if len(p) > 512 {
+			p = p[:512]
+		}
+		s.result.Diagnostics = append(s.result.Diagnostics, fmt.Sprintf("%q: %s", p, reason))
+	}
+}
+
+func (s *scanner) walk(dir string, depth int, scope string, rules []gitignore.Pattern) {
+	if !s.result.Complete || s.ctx.Err() != nil || s.visited >= 10000 {
+		s.result.Complete = false
+		return
+	}
+	entries, kinds, ok := s.readDir(dir)
+	if !ok {
+		return
+	}
+	if kinds[".git"] == "directory" || kinds[".git"] == "file" {
+		scope = dir
+		rules = nil
+	}
+	if kind, hasIgnore := kinds[".gitignore"]; hasIgnore {
+		var loaded bool
+		rules, loaded = s.loadIgnoreRules(dir, kind, rules)
+		if !loaded {
+			return
+		}
+	}
+	matcher := gitignore.NewMatcher(rules)
+	for _, e := range entries {
+		if !s.result.Complete {
+			return
+		}
+		target := path.Join(dir, e.Name)
+		if e.Kind == "directory" {
+			s.visitDir(target, e.Name, depth, scope, rules, matcher)
+		} else if e.Kind == "file" && e.Name == "SKILL.md" && !matcher.Match(segments(target), false) {
+			s.inspectSkill(target, scope)
+		}
+	}
+}
+
+func (s *scanner) readDir(dir string) ([]skillfs.Entry, map[string]string, bool) {
+	entries, partial, err := s.source.SkillDirectory(s.ctx, dir, 10000-s.visited)
+	if err != nil {
+		s.note(dir, "directory unavailable")
+		if dir == "." {
+			s.result.Complete = false
+		}
+		return nil, nil, false
+	}
+	if len(entries) > 10000-s.visited {
+		s.result.Complete = false
+		s.note(dir, "directory protocol exceeded entry bound")
+		return nil, nil, false
+	}
+	s.visited += len(entries)
+	if partial {
+		s.result.Complete = false
+		s.note(dir, "entry budget exhausted")
+		return nil, nil, false
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	kinds := map[string]string{}
+	for _, e := range entries {
+		if !safePath(e.Name) || strings.Contains(e.Name, "/") {
+			s.result.Complete = false
+			s.note(dir, "invalid directory protocol")
+			return nil, nil, false
+		}
+		if _, dup := kinds[e.Name]; dup {
+			s.result.Complete = false
+			return nil, nil, false
+		}
+		kinds[e.Name] = e.Kind
+	}
+	return entries, kinds, true
+}
+
+func (s *scanner) loadIgnoreRules(dir, kind string, rules []gitignore.Pattern) ([]gitignore.Pattern, bool) {
+	if kind != "file" {
+		s.note(dir, "ignore rules are not a regular file; subtree skipped")
+		return nil, false
+	}
+	f, err := s.source.SkillFile(s.ctx, path.Join(dir, ".gitignore"), 64<<10)
+	if err != nil || len(f.Data) > 64<<10 || s.ignoreBytes+len(f.Data) > 1<<20 {
+		s.note(dir, "ignore rules unavailable or over budget; subtree skipped")
+		return nil, false
+	}
+	s.ignoreBytes += len(f.Data)
+	next := append([]gitignore.Pattern(nil), rules...)
+	for line := range strings.SplitSeq(string(f.Data), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// The matcher has no parser error channel. Detect malformed
+		// character classes before accepting this ignore stack.
+		check := strings.TrimPrefix(line, "!")
+		for segment := range strings.SplitSeq(check, "/") {
+			if _, err := path.Match(segment, ""); err != nil {
+				s.note(dir, "invalid ignore rules; subtree skipped")
+				return nil, false
+			}
+		}
+		next = append(next, gitignore.ParsePattern(line, segments(dir)))
+	}
+	return next, true
+}
+
+func (s *scanner) visitDir(target, name string, depth int, scope string, rules []gitignore.Pattern, matcher gitignore.Matcher) {
+	if mandatory[name] {
+		return
+	}
+	for _, g := range s.policy.Exclude {
+		if excluded(g, target) {
+			return
+		}
+	}
+	if matcher.Match(segments(target), true) {
+		return
+	}
+	if depth >= s.policy.MaxDepth {
+		s.note(target, "depth limit reached")
+		return
+	}
+	s.walk(target, depth+1, scope, rules)
+}
+
+func (s *scanner) inspectSkill(target, scope string) {
+	parts := segments(target)
+	n := len(parts)
+	if n < 4 || parts[n-3] != "skills" || (parts[n-4] != ".agents" && parts[n-4] != ".kit") {
+		return
+	}
+	owner := strings.Join(parts[:n-4], "/")
+	if owner == "" {
+		owner = "."
+	}
+	selectedScope := scope
+	if selectedScope == "" {
+		selectedScope = owner
+	}
+	f, err := s.source.SkillFile(s.ctx, target, s.policy.MaxSkillBytes)
+	if err != nil || int64(len(f.Data)) > s.policy.MaxSkillBytes {
+		s.note(target, "skill unavailable or over byte limit")
+		return
+	}
+	again, err := s.source.SkillFile(s.ctx, target, s.policy.MaxSkillBytes)
+	if err != nil || again.Identity != f.Identity || !bytes.Equal(again.Data, f.Data) {
+		s.note(target, "skill changed during scan")
+		return
+	}
+	skill, err := Parse(target, selectedScope, f.Data)
+	if err != nil {
+		s.note(target, "invalid or incomplete skill")
+		return
+	}
+	if skill == nil {
+		return
+	}
+	if s.protected[skill.Name] {
+		s.note(target, "name conflicts with authored skill")
+		return
+	}
+	s.candidateBytes += len(skill.Original) + len(skill.Body) + len(skill.Description)
+	if s.candidateBytes > 32<<20 {
+		s.result.Complete = false
+		s.note(target, "candidate memory budget reached")
+		return
+	}
+	s.candidates = append(s.candidates, *skill)
+}
+
+func (s *scanner) finalize() {
+	sort.Slice(s.candidates, func(i, j int) bool { return s.candidates[i].Source < s.candidates[j].Source })
 	names := map[string]int{}
-	for _, s := range candidates {
-		names[s.Name]++
+	for _, sk := range s.candidates {
+		names[sk.Name]++
 	}
-	for _, s := range candidates {
-		if names[s.Name] > 1 {
-			note(s.Source, "identity collision")
+	for _, sk := range s.candidates {
+		if names[sk.Name] > 1 {
+			s.note(sk.Source, "identity collision")
 			continue
 		}
-		if len(result.Skills) >= p.MaxSkills {
-			note(s.Source, "skill count limit reached")
+		if len(s.result.Skills) >= s.policy.MaxSkills {
+			s.note(sk.Source, "skill count limit reached")
 			continue
 		}
-		next := append(append([]Skill(nil), result.Skills...), s)
-		if int64(len(Metadata(next))) > p.MaxMetadataBytes {
-			note(s.Source, "metadata budget reached")
+		next := append(append([]Skill(nil), s.result.Skills...), sk)
+		if int64(len(Metadata(next))) > s.policy.MaxMetadataBytes {
+			s.note(sk.Source, "metadata budget reached")
 			continue
 		}
-		result.Skills = next
+		s.result.Skills = next
 	}
-	return result, nil
 }
 
 // Parse uses Kit's public parser over an in-memory single-file filesystem.

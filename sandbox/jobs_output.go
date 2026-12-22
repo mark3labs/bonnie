@@ -87,25 +87,25 @@ func (s *landlockSandbox) ReadJobOutput(ctx context.Context, id string, limit in
 	}
 	return stdout, stderr, a || b, nil
 }
-func (s *cliSandbox) ReadJobOutput(ctx context.Context, id string, limit int64) (string, string, bool, error) {
+func (c *cliSandbox) ReadJobOutput(ctx context.Context, id string, limit int64) (string, string, bool, error) {
 	if err := validateJobID(id); err != nil {
 		return "", "", false, err
 	}
 	if limit < 0 {
 		return "", "", false, fmt.Errorf("bonnie: sandbox: invalid output limit")
 	}
-	release, err := s.operation(ctx)
+	release, err := c.operation(ctx)
 	if err != nil {
 		return "", "", false, err
 	}
 	defer release()
-	if err := s.ensure(ctx); err != nil {
+	if err := c.ensure(ctx); err != nil {
 		return "", "", false, err
 	}
-	dir := s.jobsRoot() + "/" + id
+	dir := c.jobsRoot() + "/" + id
 	read := func(stream string) (string, bool, error) {
 		command := "head -c " + fmt.Sprint(limit+1) + " -- " + shellQuote(dir+"/"+stream)
-		out, stderr, code, e := runCLIRaw(ctx, nil, s.bin, s.execArgs(s, []string{"sh", "-c", command}, Command{})...)
+		out, stderr, code, e := runCLIRaw(ctx, nil, c.bin, c.execArgs(c, []string{"sh", "-c", command}, Command{})...)
 		if e != nil {
 			return "", false, e
 		}

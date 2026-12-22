@@ -15,8 +15,6 @@ package nats
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,34 +166,8 @@ func New(r *runtime.Runner, cfg Config) (*Channel, error) {
 	if r == nil {
 		return nil, errors.New("bonnie: channel/nats: runner is required")
 	}
-	if cfg.Conn != nil && (cfg.URL != "" || cfg.NKeySeed != "" || cfg.Token != "" || cfg.Username != "" || cfg.Password != "") {
-		return nil, errors.New("bonnie: channel/nats: use URL and authentication fields or Conn, not both")
-	}
-	methods := 0
-	for _, selected := range []bool{cfg.NKeySeed != "", cfg.Token != "", cfg.Username != "" || cfg.Password != ""} {
-		if selected {
-			methods++
-		}
-	}
-	if methods > 1 {
-		return nil, errors.New("bonnie: channel/nats: use only one authentication method")
-	}
-	if cfg.Password != "" && cfg.Username == "" {
-		return nil, errors.New("bonnie: channel/nats: password requires username")
-	}
-	if cfg.NKeySeed != "" {
-		if _, err := nkeyOption(cfg.NKeySeed); err != nil {
-			return nil, err
-		}
-	}
-	if cfg.Conn == nil {
-		u, err := url.Parse(cfg.URL)
-		if err != nil || u.Host == "" || (u.Scheme != "nats" && u.Scheme != "tls" && u.Scheme != "ws" && u.Scheme != "wss") || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			return nil, errors.New("bonnie: channel/nats: invalid URL")
-		}
-		if u.User != nil && methods > 0 {
-			return nil, errors.New("bonnie: channel/nats: use URL credentials or authentication fields, not both")
-		}
+	if err := validateConnection(cfg); err != nil {
+		return nil, err
 	}
 	for _, s := range []string{cfg.Subject, cfg.AnswerSubject, cfg.ResultSubject} {
 		if !natswire.ValidSubject(s) {
@@ -228,8 +200,40 @@ func New(r *runtime.Runner, cfg Config) (*Channel, error) {
 // on the same stream and subject share this consumer unless Consumer is set.
 // It does not validate the subject; New performs that check.
 func DefaultConsumerName(subject string) string {
-	sum := sha256.Sum256([]byte(subject))
-	return "bonnie-" + hex.EncodeToString(sum[:])
+	return natswire.HashedName("bonnie-", subject)
+}
+
+func validateConnection(cfg Config) error {
+	if cfg.Conn != nil && (cfg.URL != "" || cfg.NKeySeed != "" || cfg.Token != "" || cfg.Username != "" || cfg.Password != "") {
+		return errors.New("bonnie: channel/nats: use URL and authentication fields or Conn, not both")
+	}
+	methods := 0
+	for _, selected := range []bool{cfg.NKeySeed != "", cfg.Token != "", cfg.Username != "" || cfg.Password != ""} {
+		if selected {
+			methods++
+		}
+	}
+	if methods > 1 {
+		return errors.New("bonnie: channel/nats: use only one authentication method")
+	}
+	if cfg.Password != "" && cfg.Username == "" {
+		return errors.New("bonnie: channel/nats: password requires username")
+	}
+	if cfg.NKeySeed != "" {
+		if _, err := nkeyOption(cfg.NKeySeed); err != nil {
+			return err
+		}
+	}
+	if cfg.Conn == nil {
+		u, err := url.Parse(cfg.URL)
+		if err != nil || u.Host == "" || (u.Scheme != "nats" && u.Scheme != "tls" && u.Scheme != "ws" && u.Scheme != "wss") || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("bonnie: channel/nats: invalid URL")
+		}
+		if u.User != nil && methods > 0 {
+			return errors.New("bonnie: channel/nats: use URL credentials or authentication fields, not both")
+		}
+	}
+	return nil
 }
 
 // nkeyOption validates without exposing the seed in an error. Recreate the

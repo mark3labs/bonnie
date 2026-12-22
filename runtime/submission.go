@@ -293,65 +293,17 @@ func (r *Runner) planSubmission(ctx context.Context, runID string) (_ *submissio
 	if err != nil {
 		return nil, err
 	}
-	recs, err := replayKinds(ctx, r.journal, runID, RecordOwnerCancel)
-	if err != nil {
+	aborted, err := r.abortOnOwnerCancel(ctx, runID, items)
+	if err != nil || aborted {
 		return nil, err
 	}
-	for _, rec := range recs {
-		if rec.Kind != RecordOwnerCancel {
-			continue
-		}
-		for _, item := range items {
-			if item.State == SubmissionQueued || item.State == SubmissionRunning {
-				item.State = SubmissionAborted
-				if err := r.writeSubmission(ctx, RecordSubmissionState, item); err != nil {
-					return nil, err
-				}
-			}
-		}
+	item, ok := nextPendingSubmission(items)
+	if !ok {
 		return nil, nil
 	}
-	var selected *Submission
-	for _, item := range items {
-		if item.State == SubmissionQueued || item.State == SubmissionRunning {
-			selected = &item
-			break
-		}
-	}
-	if selected == nil {
-		return nil, nil
-	}
-	item := *selected
-	if item.Policy == BusySteer && item.State == SubmissionQueued {
-		placed, err := r.steerPlaced(ctx, item)
-		if err != nil {
-			return nil, err
-		}
-		if placed {
-			item.State = SubmissionDone
-			err = r.writeSubmission(ctx, RecordSubmissionState, item)
-			return nil, err
-		}
-	}
-	state, err := r.journal.State(ctx, runID)
-	if err != nil {
+	settled, err := r.settleSubmissionBeforeTurn(ctx, runID, item)
+	if err != nil || settled {
 		return nil, err
-	}
-	if item.State == SubmissionRunning && (state.IsTerminal() || state == RunWaiting) {
-		item.State = SubmissionDone
-		if state != RunCompleted && state != RunWaiting {
-			item.State = SubmissionFailed
-		}
-		err = r.writeSubmission(ctx, RecordSubmissionState, item)
-		return nil, err
-	}
-	if state == RunRetired {
-		item.State = SubmissionAborted
-		err = r.writeSubmission(ctx, RecordSubmissionState, item)
-		return nil, err
-	}
-	if state == RunWaiting {
-		return nil, nil
 	}
 	turnCtx, act, acquireErr := r.acquire(ctx, runID)
 	if acquireErr != nil {
@@ -367,18 +319,86 @@ func (r *Runner) planSubmission(ctx context.Context, runID string) (_ *submissio
 	}()
 	// The marker precedes Start. Recovery checks messages after this marker to
 	// avoid placing the original user input twice after a process crash.
+	input, item, err := r.prepareSubmissionInput(ctx, runID, item)
+	if err != nil {
+		return nil, err
+	}
+	return &submissionStart{item: item, input: input, turnCtx: turnCtx, act: act}, nil
+}
+
+func (r *Runner) abortOnOwnerCancel(ctx context.Context, runID string, items []Submission) (bool, error) {
+	recs, err := replayKinds(ctx, r.journal, runID, RecordOwnerCancel)
+	if err != nil {
+		return false, err
+	}
+	for _, rec := range recs {
+		if rec.Kind != RecordOwnerCancel {
+			continue
+		}
+		for _, item := range items {
+			if item.State == SubmissionQueued || item.State == SubmissionRunning {
+				item.State = SubmissionAborted
+				if err := r.writeSubmission(ctx, RecordSubmissionState, item); err != nil {
+					return false, err
+				}
+			}
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func nextPendingSubmission(items []Submission) (Submission, bool) {
+	for _, item := range items {
+		if item.State == SubmissionQueued || item.State == SubmissionRunning {
+			return item, true
+		}
+	}
+	return Submission{}, false
+}
+
+func (r *Runner) settleSubmissionBeforeTurn(ctx context.Context, runID string, item Submission) (bool, error) {
+	if item.Policy == BusySteer && item.State == SubmissionQueued {
+		placed, err := r.steerPlaced(ctx, item)
+		if err != nil {
+			return false, err
+		}
+		if placed {
+			item.State = SubmissionDone
+			return true, r.writeSubmission(ctx, RecordSubmissionState, item)
+		}
+	}
+	state, err := r.journal.State(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	if item.State == SubmissionRunning && (state.IsTerminal() || state == RunWaiting) {
+		item.State = SubmissionDone
+		if state != RunCompleted && state != RunWaiting {
+			item.State = SubmissionFailed
+		}
+		return true, r.writeSubmission(ctx, RecordSubmissionState, item)
+	}
+	if state == RunRetired {
+		item.State = SubmissionAborted
+		return true, r.writeSubmission(ctx, RecordSubmissionState, item)
+	}
+	return state == RunWaiting, nil
+}
+
+func (r *Runner) prepareSubmissionInput(ctx context.Context, runID string, item Submission) (Input, Submission, error) {
 	input := item.Input
 	if item.State == SubmissionRunning {
-		recs, replayErr := r.journal.Replay(ctx, runID)
-		if replayErr != nil {
-			return nil, replayErr
+		recs, err := r.journal.Replay(ctx, runID)
+		if err != nil {
+			return Input{}, item, err
 		}
 		marker := 0
 		for _, rec := range recs {
 			if rec.Kind == RecordSubmissionState {
 				var x Submission
 				if err := json.Unmarshal(rec.Payload, &x); err != nil {
-					return nil, err
+					return Input{}, item, err
 				}
 				if x.ID == item.ID {
 					marker = rec.Seq
@@ -392,24 +412,24 @@ func (r *Runner) planSubmission(ctx context.Context, runID string) (_ *submissio
 				break
 			}
 		}
-	} else {
-		item.State = SubmissionRunning
-		j, ok := r.journal.(StepJournal)
-		if !ok {
-			return nil, errors.New("bonnie: scheduler requires atomic step journal")
-		}
-		payload, err := json.Marshal(item)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := j.AppendStep(ctx, []Record{
-			{RunID: runID, Kind: RecordSubmissionState, Timestamp: now(), Payload: payload},
-			{RunID: runID, Kind: RecordState, Timestamp: now(), State: RunPending},
-		}); err != nil {
-			return nil, err
-		}
+		return input, item, nil
 	}
-	return &submissionStart{item: item, input: input, turnCtx: turnCtx, act: act}, nil
+	item.State = SubmissionRunning
+	j, ok := r.journal.(StepJournal)
+	if !ok {
+		return Input{}, item, errors.New("bonnie: scheduler requires atomic step journal")
+	}
+	payload, err := json.Marshal(item)
+	if err != nil {
+		return Input{}, item, err
+	}
+	if _, err := j.AppendStep(ctx, []Record{
+		{RunID: runID, Kind: RecordSubmissionState, Timestamp: now(), Payload: payload},
+		{RunID: runID, Kind: RecordState, Timestamp: now(), State: RunPending},
+	}); err != nil {
+		return Input{}, item, err
+	}
+	return input, item, nil
 }
 
 func (r *Runner) deliverSubmission(ctx context.Context, runID string) error {

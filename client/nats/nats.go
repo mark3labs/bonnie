@@ -18,10 +18,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	gonats "github.com/nats-io/nats.go"
 
@@ -132,7 +130,7 @@ func New(nc *gonats.Conn, cfg Config) (*Client, error) {
 		cfg.EventConsumer = DefaultEventConsumerName(cfg.EventSubject)
 	}
 	for _, s := range []string{cfg.TaskSubject, cfg.ResultSubject, cfg.AnswerSubject} {
-		if !literalSubject(s) {
+		if !natswire.ValidSubject(s) {
 			return nil, errors.New("bonnie: client/nats: subjects must be literal")
 		}
 	}
@@ -167,18 +165,8 @@ func New(nc *gonats.Conn, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	si, err := js.StreamInfo(cfg.ResultStream, gonats.Context(ctx))
-	if errors.Is(err, gonats.ErrStreamNotFound) && cfg.CreateStream {
-		si, err = js.AddStream(&gonats.StreamConfig{Name: cfg.ResultStream, Subjects: []string{cfg.ResultSubject}, Storage: gonats.FileStorage}, gonats.Context(ctx))
-		if err != nil {
-			si, err = js.StreamInfo(cfg.ResultStream, gonats.Context(ctx))
-		}
-	}
-	if err != nil {
+	if err := protocol.EnsureStream(ctx, js, cfg.ResultStream, []string{cfg.ResultSubject}, cfg.CreateStream); err != nil {
 		return nil, fmt.Errorf("bonnie: client/nats: result stream: %w", err)
-	}
-	if !slices.Contains(si.Config.Subjects, cfg.ResultSubject) || si.Config.Retention != gonats.LimitsPolicy {
-		return nil, errors.New("bonnie: client/nats: result stream must retain the literal result subject with limits retention")
 	}
 	ci, err := natswire.EnsurePullConsumer(ctx, js, cfg.ResultStream, &gonats.ConsumerConfig{Durable: cfg.ResultConsumer, FilterSubject: cfg.ResultSubject, AckPolicy: gonats.AckExplicitPolicy, AckWait: 30 * time.Second, DeliverPolicy: gonats.DeliverAllPolicy, ReplayPolicy: gonats.ReplayInstantPolicy, MaxAckPending: 1, MaxWaiting: 1024})
 	if err != nil {
@@ -195,7 +183,7 @@ func New(nc *gonats.Conn, cfg Config) (*Client, error) {
 // subject: "bonnie-results-" followed by its full SHA-256 digest. It does not
 // validate the subject or grant permission to create a stream.
 func DefaultResultStreamName(subject string) string {
-	return subjectName("bonnie-results-", subject)
+	return protocol.DefaultResultStreamName(subject)
 }
 
 // DefaultResultConsumerName returns a stable durable consumer name for the
@@ -203,16 +191,7 @@ func DefaultResultStreamName(subject string) string {
 // Clients with this name on the same stream share work and acknowledgement
 // state. Use an explicit ResultConsumer for independent result readers.
 func DefaultResultConsumerName(subject string) string {
-	return subjectName("bonnie-reader-", subject)
-}
-
-func subjectName(prefix, subject string) string {
-	sum := sha256.Sum256([]byte(subject))
-	return prefix + hex.EncodeToString(sum[:])
-}
-
-func literalSubject(s string) bool {
-	return s != "" && !strings.ContainsAny(s, "*>\\") && strings.IndexFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0 && !slices.Contains(strings.Split(s, "."), "")
+	return natswire.HashedName("bonnie-reader-", subject)
 }
 func messageID(kind string, parts ...string) string {
 	// JSON preserves boundaries, so different identity tuples cannot collide

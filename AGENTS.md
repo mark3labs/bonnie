@@ -337,7 +337,7 @@ BONNIE shares its terminal interface between `bonnie dev`, `bonnie chat`,
 and compiled agents' `chat` commands (`internal/tui`, charm's
 bubbletea/bubbles/lipgloss v2, with herald-md for assistant markdown).
 Shared operator commands live in `internal/agentcmd`; the run inspector lives
-in `internal/inspect`. The CLI and compiled agent's `Agent.Serve` use Cobra
+in `internal/runsui`. The CLI and compiled agent's `Agent.Serve` use Cobra
 and Fang for flags, help, and startup errors. `Agent.Run` and the
 layered framework packages stay terminal-free. A host that wants an off-screen
 conversation uses the HTTP channel. The hard boundary is the public-Kit-SDK rule above, and it extends

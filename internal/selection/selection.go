@@ -161,6 +161,26 @@ func (s Selection) Highlight(lines []string, first int, style lipgloss.Style) []
 	return out
 }
 
+// HighlightRegion applies [Selection.Highlight] to the rectangular region
+// (x, y, w, h) inside frame, leaving cells outside the region untouched.
+func (s Selection) HighlightRegion(frame string, x, y, w, h, yOffset int, style lipgloss.Style) string {
+	lines := strings.Split(frame, "\n")
+	top, bottom := y, min(len(lines), y+h)
+	if w <= 0 || top < 0 || top >= bottom {
+		return frame
+	}
+	cells := make([]string, 0, bottom-top)
+	for _, l := range lines[top:bottom] {
+		cells = append(cells, ansi.Cut(l, x, x+w))
+	}
+	cells = s.Highlight(cells, yOffset, style)
+	for i, c := range cells {
+		l := lines[top+i]
+		lines[top+i] = ansi.Cut(l, 0, x) + c + ansi.Cut(l, x+w, ansi.StringWidth(l))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Text returns the selected text from plain, which holds the lines as plain
 // text without escape sequences, indexed by line.
 //

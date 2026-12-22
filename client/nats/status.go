@@ -25,7 +25,7 @@ type Status = protocol.Status
 // DefaultEventConsumerName returns the stable shared status consumer name.
 // Use separate names when each application needs every event.
 func DefaultEventConsumerName(subject string) string {
-	return subjectName("bonnie-status-reader-", subject)
+	return natswire.HashedName("bonnie-status-reader-", subject)
 }
 
 func bindEvents(ctx context.Context, js gonats.JetStreamContext, cfg Config) (time.Duration, error) {

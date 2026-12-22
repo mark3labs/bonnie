@@ -954,31 +954,19 @@ func (m model) release() (tea.Model, tea.Cmd) {
 // is drawn only on the rows and cells of the panel's body: the frame around
 // it holds other text.
 func (m model) highlight(frame string) string {
-	lines := strings.Split(frame, "\n")
 	if !m.selScroll {
+		lines := strings.Split(frame, "\n")
 		return strings.Join(m.textSel.Highlight(lines, 0, sSelection), "\n")
 	}
 	a := m.selArea
 	if a != m.mainBody() || !m.mainScrolls() {
 		return frame
 	}
-	top, bottom := a.y, min(len(lines), a.y+a.h)
+	h := a.h
 	if m.searching {
-		bottom-- // the search field is on the last row
+		h-- // the search field is on the last row
 	}
-	if top >= bottom {
-		return frame
-	}
-	cells := make([]string, 0, bottom-top)
-	for _, l := range lines[top:bottom] {
-		cells = append(cells, ansi.Cut(l, a.x, a.x+a.w))
-	}
-	cells = m.textSel.Highlight(cells, m.main.YOffset(), sSelection)
-	for i, c := range cells {
-		l := lines[top+i]
-		lines[top+i] = ansi.Cut(l, 0, a.x) + c + ansi.Cut(l, a.x+a.w, ansi.StringWidth(l))
-	}
-	return strings.Join(lines, "\n")
+	return m.textSel.HighlightRegion(frame, a.x, a.y, a.w, h, m.main.YOffset(), sSelection)
 }
 
 func (m model) wheel(ms tea.Mouse) (tea.Model, tea.Cmd) {
@@ -1135,7 +1123,9 @@ func (m *model) statusPanel(w, h int) string {
 	summary.WriteString(sMuted.Render(fmt.Sprintf("%d runs", len(m.cache))))
 	for _, s := range []runtime.RunState{runtime.RunRunning, runtime.RunWaiting, runtime.RunFailed} {
 		if counts[s] > 0 {
-			summary.WriteString("  " + stateGlyph(s, "●") + lipgloss.NewStyle().Foreground(stateColor(s)).Render(fmt.Sprintf(" %d", counts[s])))
+			summary.WriteString("  ")
+			summary.WriteString(stateGlyph(s, "●"))
+			summary.WriteString(lipgloss.NewStyle().Foreground(stateColor(s)).Render(fmt.Sprintf(" %d", counts[s])))
 		}
 	}
 	title := sAccent.Bold(true).Render("BONNIE") + sMuted.Render(" runs")
@@ -1534,9 +1524,12 @@ func helpText(w int) string {
 	var cols []string
 	for _, s := range sections {
 		var b strings.Builder
-		b.WriteString(sAccent.Bold(true).Render(s.title) + "\n")
+		b.WriteString(sAccent.Bold(true).Render(s.title))
+		b.WriteByte('\n')
 		for _, k := range s.keys {
-			b.WriteString(sKey.Render(fmt.Sprintf("%-16s", k[0])) + sText.Render(k[1]) + "\n")
+			b.WriteString(sKey.Render(fmt.Sprintf("%-16s", k[0])))
+			b.WriteString(sText.Render(k[1]))
+			b.WriteByte('\n')
 		}
 		cols = append(cols, b.String())
 	}
