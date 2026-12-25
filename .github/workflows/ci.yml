@@ -32,8 +32,11 @@ jobs:
 
       # Keep the failing browser tests available locally, but exclude them
       # from CI. All other tests still run with the race detector.
+      # cmd/bonnie compiles several agent binaries in parallel with examples
+      # and runtime, which can push past Go's default 10m package timeout on
+      # contended runners.
       - name: Test
-        run: go test -race ./... -skip '^TestBrowser(LiveState|EndToEnd)$'
+        run: go test -race -timeout 20m ./... -skip '^TestBrowser(LiveState|EndToEnd)$'
 
       # The journal is SQLite, and `bonnie build` promises the user a single
       # static binary. A driver that needs C would keep both claims compiling
